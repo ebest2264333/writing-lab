@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02f';
+const APP_VERSION='2026-12-02h';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -873,6 +873,27 @@ function parseExplainPartsText(text){
     const parts=rest.split('|').map(x=>x.trim());
     return {k:parts[0]||'',n:parts[1]||''};
   });
+}
+/* 문법 설명에 노란 키워드가 하나도 없을 때(컨텐츠를 만들 때 "키워드:" 줄을 빠뜨린 경우), 설명 글에서 키워드를 골라 노란 칸으로 만들어요.
+ * 문장마다 영어 표현이나 따옴표·「」로 묶인 말을 찾아 노란 칸으로, 그 문장 전체를 눌렀을 때 나오는 설명으로 써요(최대 4개). */
+function explainLeadWithKeys_(lead){
+  lead=Array.isArray(lead)?lead:[];
+  if(lead.some(seg=>!('t' in seg)&&String(seg.k||'').trim()))return lead;
+  const text=lead.map(seg=>('t' in seg)?seg.t:(seg.n||'')).join('').trim();
+  if(!text)return lead;
+  const sentences=text.split(/(?<=[가-힣)\]」"'][.!?])\s+/).filter(x=>x.trim()); // "p.p." 같은 영어 약어의 마침표에서는 문장을 끊지 않아요
+  const out=[];let made=0;
+  sentences.forEach((sen,i)=>{
+    const sp=i<sentences.length-1?' ':'';
+    if(made>=4){out.push({t:sen+sp});return;}
+    const m=sen.match(/「([^」]{1,30})」|'([^']{1,30})'|"([^"]{1,30})"|([A-Za-z][A-Za-z'~+\/. -]{1,28}[A-Za-z~.])/);
+    if(m){
+      const key=m[1]||m[2]||m[3]||m[4];const at=sen.indexOf(m[0]);
+      out.push({t:sen.slice(0,at)});out.push({k:key.trim(),n:sen.trim()});out.push({t:sen.slice(at+m[0].length)+sp});made++;
+    }else out.push({t:sen+sp});
+  });
+  if(!made){const first=sentences[0]||text;out.length=0;out.push({k:first.trim(),n:first.trim()});if(sentences.length>1)out.push({t:' '+sentences.slice(1).join(' ')});}
+  return out;
 }
 function parseQuizText(text){
   const lines=[];let pre='';
@@ -3909,8 +3930,40 @@ function inlineDiffHtml_(e){
   if(alts.length>1)html+=' <span style="color:#8A93A5">/</span> '+alts.slice(1).map(x=>'<b style="color:'+color+'">'+escH(x)+'</b>').join(' <span style="color:#8A93A5">/</span> ');
   return html;
 }
+/* 한 문장의 첨삭 항목들을 정리해요 — AI 첨삭이 두 개(aiFeedback·aiFeedbackGpt)거나, 같은 부분을 빨강·파랑·보라로 여러 번 짚으면
+ * 같은 줄·같은 설명이 겹쳐 나오고, 색이 서로 다르게 보여 헷갈렸어요. 그래서
+ *  ① 문장에 실제로 없는 표현, 고칠 게 없는 항목(원래=고친 표현)은 빼고
+ *  ② 같은 부분을 짚은 항목은 하나로 합치고(빨강 > 파랑 > 보라 순으로 하나만 남김)
+ *  ③ 서로 겹치는 부분은 더 중요한 것(같으면 더 긴 것) 하나만 남겨요. */
+function cleanSentenceErrors_(sentence,errorsList){
+  const s=String(sentence||'');
+  const pri=t=>t==='missing'?1:(t==='suggestion'?2:0);
+  const all=[];
+  (errorsList||[]).forEach(errs=>(errs||[]).forEach(e=>{if(e&&typeof e==='object')all.push(e);}));
+  const valid=all.filter(e=>{
+    const w=String(e.wrong||'');
+    if(!w.trim()||s.indexOf(w)<0)return false;
+    if(String(e.correct||'').trim()&&norm(e.wrong)===norm(e.correct))return false;
+    return true;
+  }).map(e=>({e,idx:s.indexOf(String(e.wrong)),len:String(e.wrong).length}));
+  // 같은 부분(같은 시작·길이)은 하나로
+  const bySpan=new Map();
+  valid.forEach(x=>{
+    const k=x.idx+':'+x.len,cur=bySpan.get(k);
+    if(!cur){bySpan.set(k,x);return;}
+    const better=pri(x.e.type)<pri(cur.e.type)?x:cur,other=better===x?cur:x;
+    if(!better.e.note&&other.e.note)better.e=Object.assign({},better.e,{note:other.e.note});
+    bySpan.set(k,better);
+  });
+  // 겹치는 부분은 더 중요한 것 하나만
+  const cand=[...bySpan.values()].sort((a,b)=>pri(a.e.type)-pri(b.e.type)||b.len-a.len||a.idx-b.idx);
+  const kept=[];
+  cand.forEach(x=>{if(!kept.some(k=>x.idx<k.idx+k.len&&k.idx<x.idx+x.len))kept.push(x);});
+  return kept.sort((a,b)=>a.idx-b.idx).map(x=>x.e);
+}
 function renderInlineDiff(sentence,errors){
   if(!errors||!errors.length)return escH(sentence);
+  errors=cleanSentenceErrors_(sentence,[errors]);
   const found=errors.map(e=>({e,idx:(e&&e.wrong)?sentence.indexOf(e.wrong):-1})).filter(x=>x.idx>-1).sort((a,b)=>a.idx-b.idx);
   if(!found.length)return escH(sentence);
   let out='',pos=0;
@@ -3924,15 +3977,14 @@ function renderInlineDiff(sentence,errors){
   return out;
 }
 function inlineDiffNotesHtml(errorsList,sentence){
-  const notes=[];
-  (errorsList||[]).forEach(errors=>{
-    (errors||[]).forEach(e=>{
-      if(!e||!e.note)return;
-      // 문장에 실제로 표시되지 않은(원래 표현이 문장에 없거나, 고칠 게 없는) 항목의 설명은 보여주지 않아요.
-      if(sentence!==undefined&&e.wrong&&sentence.indexOf(e.wrong)<0)return;
-      if(e.wrong&&e.correct&&norm(e.wrong)===norm(e.correct))return;
-      notes.push(e);
-    });
+  const notes=[];const seenNote=new Set();
+  // 문장에 실제로 표시되는 항목(겹침·중복 정리 후)의 설명만, 같은 설명은 한 번만 보여줘요.
+  const items=sentence!==undefined?cleanSentenceErrors_(sentence,errorsList):[].concat(...(errorsList||[]).map(x=>x||[]));
+  items.forEach(e=>{
+    if(!e||!e.note)return;
+    const nk=String(e.note).trim();
+    if(seenNote.has(nk))return;seenNote.add(nk);
+    notes.push(e);
   });
   if(!notes.length)return '';
   const colorOf=t=>t==='missing'?'#1D4ED8':(t==='suggestion'?'#7C3AED':'#B3261E');
@@ -3981,7 +4033,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     b1.innerHTML='<b>👩‍🏫 선생님 첨삭</b><br>'+escH(aifb.overall);
     leftScroll.appendChild(b1);
   }
-  if(aifbGpt.overall){
+  if(aifbGpt.overall&&!aifb.overall){ // 첫 번째 AI 총평이 있으면 두 번째는 겹쳐 보여주지 않아요
     const b2=el('div');b2.style.cssText='background:#e6f6f3;border-radius:12px;padding:14px 16px;margin-top:10px;font-size:14px;line-height:1.7;white-space:pre-line';
     b2.innerHTML='<b>👩‍🏫 선생님 첨삭</b><br>'+escH(aifbGpt.overall);
     leftScroll.appendChild(b2);
@@ -4018,8 +4070,10 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
       const c=fb.sentences[i]||fb.sentences[String(i)];
       const aiObj=(ai&&typeof ai==='object')?ai:null;
       const aiGptObj=(aiGpt&&typeof aiGpt==='object')?aiGpt:null;
-      const hasErrors=(aiObj&&Array.isArray(aiObj.errors)&&aiObj.errors.length)||(aiGptObj&&Array.isArray(aiGptObj.errors)&&aiGptObj.errors.length);
-      [aiObj,aiGptObj].forEach(entry=>{
+      // 두 AI 첨삭을 합쳐 겹침·중복을 정리한 목록 하나로 화면과 체크 조건을 모두 만들어요(같은 줄이 두 번 나오던 문제).
+      const sentErrs=cleanSentenceErrors_(sent,[aiObj&&aiObj.errors,aiGptObj&&aiGptObj.errors]);
+      const hasErrors=sentErrs.length>0;
+      [{errors:sentErrs}].forEach(entry=>{
         if(!entry||!Array.isArray(entry.errors))return;
         entry.errors.forEach(e=>{
           const wrongKey=norm(e.wrong);
@@ -4059,11 +4113,8 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
       if(!hasErrors&&!c){ plainBuf.push(sent); return; }
       flushPlain();
       const row=el('div');row.style.cssText='border:1px solid rgba(0,0,0,.06);border-radius:8px;padding:8px 10px;margin-top:6px;background:#faf9fb;font-size:14px;line-height:1.7';
-      let mainLine='';
-      if(aiObj&&Array.isArray(aiObj.errors)&&aiObj.errors.length)mainLine+='<div>'+renderInlineDiff(sent,aiObj.errors)+'</div>';
-      if(aiGptObj&&Array.isArray(aiGptObj.errors)&&aiGptObj.errors.length)mainLine+='<div'+(mainLine?' style="margin-top:4px"':'')+'>'+renderInlineDiff(sent,aiGptObj.errors)+'</div>';
-      if(!mainLine)mainLine=escH(sent);
-      mainLine+=inlineDiffNotesHtml([aiObj&&aiObj.errors,aiGptObj&&aiGptObj.errors],sent);
+      let mainLine=sentErrs.length?('<div>'+renderInlineDiff(sent,sentErrs)+'</div>'):escH(sent);
+      mainLine+=inlineDiffNotesHtml([sentErrs],sent);
       let detail='';
       if(c)detail+='<div style="margin-top:2px;color:#b45309;font-size:13px">💬 '+escH(c)+'</div>';
       row.innerHTML=mainLine+(detail?('<div style="margin-top:4px">'+detail+'</div>'):'');
@@ -7096,18 +7147,18 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
         });
         card.appendChild(det);
       })();
-      // 검수자 3명 비교 기록(선생님만 보여요): 검수자별로 찾은 개수, 최종 확정 개수, 비교 검사에서 버리거나 바로잡은 수정
+      // 검수자 2명 비교 기록(선생님만 보여요): 검수자별로 찾은 개수, 최종 확정 개수, 정리자가 버리거나 바로잡은 수정
       (function(){
         let rv=null;try{rv=s.aiFeedbackReview?JSON.parse(s.aiFeedbackReview):null;}catch(e){rv=null;}
         if(!rv||!Array.isArray(rv.reviewers))return;
         const det=document.createElement('details');det.style.cssText='margin-top:8px;font-size:12.5px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:8px 12px';
         const sm=document.createElement('summary');sm.style.cssText='cursor:pointer;font-weight:700;color:#334155';
-        sm.textContent='🔍 검수 기록 — '+rv.reviewers.map(r=>'검수자 '+r.key+' '+r.count+'개').join(' · ')+' → 최종 '+rv.finalCount+'개'+(rv.judged?'':' (비교 검사 실패: 검수자 결과 사용)');
+        sm.textContent='🔍 검수 기록 — '+rv.reviewers.map(r=>'검수자 '+r.key+' '+r.count+'개').join(' · ')+' → 최종 '+rv.finalCount+'개'+(rv.judged?'':' (정리자 실패: 검수자 결과 사용)');
         det.appendChild(sm);
         const dl=Array.isArray(rv.dropped)?rv.dropped:[];
         const body=el('div');body.style.cssText='margin-top:6px;line-height:1.6;color:#475569';
-        if(!dl.length)body.textContent='비교 검사에서 버리거나 바로잡은 수정이 없어요.';
-        else{body.appendChild(el('div','', '비교 검사에서 버리거나 바로잡은 수정 '+dl.length+'개:'));
+        if(!dl.length)body.textContent='정리자가 빼거나 바로잡은 수정이 없어요.';
+        else{body.appendChild(el('div','', '정리자가 빼거나 바로잡은 수정 '+dl.length+'개:'));
           dl.forEach(x=>{const row=el('div');row.style.cssText='padding:3px 0;border-top:1px dashed #e2e8f0';
             row.textContent=(x.sentence?x.sentence+'번 문장 · ':'')+(x.reviewer?'검수자 '+x.reviewer+' · ':'')+'"'+(x.wrong||'')+'" → "'+(x.correct||'')+'"'+(x.why?' — '+x.why:'');body.appendChild(row);});}
         det.appendChild(body);card.appendChild(det);
@@ -7122,7 +7173,7 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
         }
         card.appendChild(nowWrap);
         nowBtn.onclick=async()=>{
-          nowBtn.disabled=true;const prevT=nowBtn.textContent;nowBtn.textContent='생성 중… (검수자 3명이 확인하느라 1~3분 걸려요)';
+          nowBtn.disabled=true;const prevT=nowBtn.textContent;nowBtn.textContent='생성 중… (검수자 2명과 정리자가 확인하느라 1~2분 걸려요)';
           nowMsg.className='fx';nowMsg.textContent='';
           try{
             const payload={action:'generateFeedbackNow',academy:s.academy||''};
@@ -7300,16 +7351,24 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
     b.appendChild(el('h1','title',P.title));
     const piImgs=renderImages(P.images);if(piImgs)b.appendChild(piImgs);
     const p=el('div','lead');const note=el('div','notebox',P.explain.note);
-    P.explain.lead.forEach(seg=>{
+    explainLeadWithKeys_(P.explain.lead).forEach(seg=>{
       if('t' in seg){ if(seg.t)p.appendChild(document.createTextNode(seg.t)); return; }
-      if(!seg.k&&!seg.n)return;
+      // 키워드 글자가 비어 있으면 노란 칸이 안 보이는데도 "눌러야 넘어갈 수 있는" 칸으로 세어져서 학생이 막혔어요 — 설명만 글로 붙여요.
+      if(!String(seg.k||'').trim()){ if(seg.n)p.appendChild(document.createTextNode(' '+seg.n+' ')); return; }
       expTotal++;const k=el('span','key',seg.k);
       k.onclick=()=>{if(!k.classList.contains('clicked')){k.classList.add('clicked');expClicked++;}note.innerHTML='<b>'+seg.k+'</b> — '+seg.n;
         nextB.disabled=(idx===slides.length-1)||expClicked<expTotal;};
       p.appendChild(k);
     });
-    b.appendChild(p);b.appendChild(note);
-    b.appendChild(el('div','enter-tip','노란 부분을 모두 눌러 확인해야 다음으로 넘어갈 수 있어요.'));
+    b.appendChild(p);
+    // 노란 부분(키워드)이 하나도 없는 설명이면 "노란 부분을 누르세요" 안내를 띄우지 않아요(누를 게 없는데 누르라고 나오던 문제).
+    if(expTotal>0){
+      if(!String(P.explain.note||'').trim())note.textContent='노란 부분을 눌러 설명을 확인하세요.';
+      b.appendChild(note);
+      b.appendChild(el('div','enter-tip','노란 부분을 모두 눌러 확인해야 다음으로 넘어갈 수 있어요.'));
+    }else if(String(P.explain.note||'').trim()&&!/노란/.test(P.explain.note)){
+      b.appendChild(note); // 키워드는 없지만 선생님이 적은 안내 문구는 보여줘요
+    }
     },{lock:()=>expClicked<expTotal});
   // 개념 퀴즈 (10, 5지선다, 정답을 고르면 설명이 나오고 직접 다음으로 넘어감)
   P.quiz.forEach((q,qi)=>{let answered=false,firstWrong=false,firstWrongUser='';
