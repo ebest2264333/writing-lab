@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02e';
+const APP_VERSION='2026-12-02f';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -4276,7 +4276,6 @@ function buildTeacherMenuSidebar(sidebarCol){
   menuGroups.appendChild(homeGroup.group);
   const contentGroup=mkMenuGroup('콘텐츠');
   contentGroup.row.appendChild(mkMenuBtn('🧩 컨텐츠 추가',()=>viewContentAdd()));
-  contentGroup.row.appendChild(mkMenuBtn('🤖 AI 챗봇으로 만들기',()=>viewAiContentChatBot()));
   // 컨텐츠 수정은 이제 관리자뿐 아니라 모든 선생님이 쓸 수 있어요 — 이미 올라간(스프레드시트에 저장된) 문제·본문·주제도 선생님이 직접 사이트에서 고칠 수 있어야 해서예요.
   contentGroup.row.appendChild(mkMenuBtn('✏️ 컨텐츠 수정',()=>viewContentEditPicker()));
   menuGroups.appendChild(contentGroup.group);
@@ -4392,27 +4391,6 @@ function buildTeacherMenuSidebar(sidebarCol){
     adminGroup.row.appendChild(mkMenuBtn('👥 학생 명단 관리',()=>viewStudentManage()));
     adminGroup.row.appendChild(mkMenuBtn('🧾 리포트 설정 (로고·양식)',()=>viewReportSettings()));
     adminGroup.row.appendChild(mkMenuBtn('🧑‍🏫 선생님 계정 관리',()=>viewTeacherManage()));
-    if(USER.isAdmin){
-      const fixMsg=el('div','fx');
-      const fixBtn=mkMenuBtn('🩹 옛 Pattern Drill 글 복구',async()=>{
-        fixBtn.disabled=true;fixMsg.className='fx';fixMsg.textContent='확인 중…';
-        try{
-          const dry=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'backfillSubmissionText',role:'teacher',dryRun:true})}).then(r=>r.json());
-          if(!dry||!dry.ok)throw new Error((dry&&dry.error)||'확인 실패');
-          if(!dry.count){fixMsg.className='fx';fixMsg.textContent='복구할 글이 없어요(이미 다 정상이에요).';fixBtn.disabled=false;return;}
-          if(!confirm(dry.count+'개의 예전 글에 text 필드를 채워 넣을게요. 계속할까요?')){fixMsg.textContent='';fixBtn.disabled=false;return;}
-          const real=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'backfillSubmissionText',role:'teacher',dryRun:false})}).then(r=>r.json());
-          if(!real||!real.ok)throw new Error((real&&real.error)||'복구 실패');
-          fixMsg.className='fx ok';fixMsg.textContent=real.count+'개 복구 완료! 첨삭관리·리포트 화면에서 확인해보세요.';
-        }catch(e){
-          fixMsg.className='fx no';fixMsg.textContent=String((e&&e.message)||e);
-        }finally{
-          fixBtn.disabled=false;
-        }
-      });
-      adminGroup.row.appendChild(fixBtn);
-      adminGroup.group.appendChild(fixMsg);
-    }
     menuGroups.appendChild(adminGroup.group);
   }
   sidebarCol.appendChild(menuGroups);
