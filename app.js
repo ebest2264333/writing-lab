@@ -1,18 +1,8 @@
-// const SUBMIT_URL="https://script.google.com/macros/s/AKfycbwyL3hM4syjOmtxSQ2bxG-XWXYyHhlfxvtAUhleP5hWf2pmcYP5nHxmHmLyz5R1KRgh/exec"; // 옛 백엔드(백업용, 롤백 시 이 줄 주석 해제)
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-/* 새 버전을 GitHub에 올려도, 이미 열려있는 브라우저 탭은(새로고침 전까지는) 예전 코드를 계속
- * 메모리에서 실행하고 있어요 — 이건 정적 HTML 페이지의 근본적인 특성이라(실행 중인 자바스크립트
- * 코드 자체를 바꿔치기할 수는 없어요), 지금 보고 있는 그 화면을 "새로고침 없이" 바꿔치기할 방법은
- * 없어요. 대신, 새 버전이 올라온 걸 자동으로 감지해뒀다가(NEW_VERSION_AVAILABLE) 화면이 바뀌는
- * 다음 순간(=다른 버튼을 눌러 다른 화면으로 넘어가려는 순간, mountView 참고)에 자동으로 새로고침해서
- * 최신 코드를 받아오게 했어요 — 사람이 직접 새로고침 버튼을 누를 필요가 없어요. 화면이 안 바뀌고
- * 계속 같은 화면(예: 한창 글 쓰는 중)에 머무를 땐 절대 강제로 새로고침하지 않고, 위의 노란 배너로만
- * 알려줘요(눌러서 바로 반영할 수도 있어요). 새 버전을 배포할 때마다 아래 APP_VERSION 값을 바꿔주세요.
- * (예: 배포 날짜+순번 — "2026-09-17a") */
-const APP_VERSION='2026-11-26j';
+const APP_VERSION='2026-12-02a';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
-  fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(html=>{
+  fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
     const m=html.match(/const APP_VERSION=['"]([^'"]+)['"]/);
     if(m&&m[1]&&m[1]!==APP_VERSION){
       NEW_VERSION_AVAILABLE=true;
@@ -29,11 +19,7 @@ function checkForNewVersion(){
 setInterval(checkForNewVersion,5*60*1000); // 5분마다 확인
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')checkForNewVersion(); });
 
-/* ================= Firebase (실시간 연동) =================
-   콘텐츠/제출물을 새로고침 없이 실시간으로 받아오기 위한 설정이에요. 이 값들은 "비밀"이 아니라
-   파이어베이스 콘솔이 공개적으로 내려주는 웹 앱 설정값이라 그대로 코드에 넣어도 안전해요.
-   실제 로그인/데이터 저장은 지금처럼 전부 SUBMIT_URL(Cloud Functions)을 거치고, 여기서는
-   "읽기 전용 실시간 구독"만 Firestore에 직접 연결해요(쓰기는 보안 규칙에서 전부 막혀있어요). */
+/* ================= Firebase (실시간 연동) ================= 콘텐츠/제출물을 새로고침 없이 실시간으로 받아오기 위한 설정이에요. */
 const firebaseConfig={
   apiKey:"AIzaSyDbbyO8DCS6zRXsIpusN9UsWdtCtJ2yx7E",
   authDomain:"writing-lab-5b8c0.firebaseapp.com",
@@ -45,13 +31,9 @@ const firebaseConfig={
 };
 firebase.initializeApp(firebaseConfig);
 const fbAuth=firebase.auth(),fbDb=firebase.firestore();
-/* 로그인에 성공한 "직후"에 서버(mintToken)에서 받아온 커스텀 토큰으로 이 값이 true가 돼요.
-   실시간 구독(onSnapshot)은 로그인한 사용자만 읽을 수 있게 보안 규칙이 걸려있어서, 이 값이
-   true일 때만 시작해요 — false면(네트워크 문제 등으로 토큰 발급에 실패했으면) 지금까지 해오던
-   대로 그냥 한 번씩 새로 받아오는 방식(fetch)만으로 조용히 계속 동작해요. */
+/* 로그인에 성공한 "직후"에 서버(mintToken)에서 받아온 커스텀 토큰으로 이 값이 true가 돼요. */
 let fbSignedIn=false;
-/* 화면(mountView)이 하나 뜰 때마다 그 화면 전용으로 시작한 실시간 구독들 — 다른 화면으로 넘어가면
-   자동으로 정리돼서, 안 보이는 화면이 계속 데이터를 받아오는 "구독 누수"를 막아줘요. */
+/* 화면(mountView)이 하나 뜰 때마다 그 화면 전용으로 시작한 실시간 구독들 — 다른 화면으로 넘어가면 자동으로 정리돼서, 안 보이는 화면이 계속 데이터를 받아오는 "구독 누수"를 막아줘요. */
 let _viewUnsubs=[];
 function trackViewUnsub(unsub){ if(typeof unsub==='function') _viewUnsubs.push(unsub); }
 function clearViewUnsubs(){ _viewUnsubs.forEach(fn=>{try{fn();}catch(e){}}); _viewUnsubs=[]; }
@@ -60,17 +42,10 @@ fbAuth.onAuthStateChanged(user=>{
   if(user){ startRealtimeContent(); }
   else { stopRealtimeContent(); }
 });
-/* 사이트 전체에서 복사·잘라내기·붙여넣기·우클릭 메뉴를 막아요 — 외부(번역기 등)에서 답을 복사해와서
-   붙여넣는 걸 막기 위한 용도예요. 타이핑, 커서 이동, 방향키/백스페이스 등 일반적인 입력은 전혀 지장 없어요.
-   다만 선생님 계정으로 로그인했을 때는(컨텐츠 추가 화면에 텍스트를 붙여넣어야 하는 경우가 많아서)
-   이 제한을 풀어줘요 — USER는 이 코드 아래에서 선언되지만, 실제로 이 이벤트가 발생하는 시점(로그인 이후)에는
-   이미 선언이 끝나 있어서 문제없이 참조할 수 있어요. 로그아웃하면 USER.role이 다시 'student'로 돌아가면서
-   자동으로 다시 막혀요. */
+/* 사이트 전체에서 복사·잘라내기·붙여넣기·우클릭 메뉴를 막아요 — 외부(번역기 등)에서 답을 복사해와서 붙여넣는 걸 막기 위한 용도예요. */
 ['copy','cut','paste','contextmenu'].forEach(evt=>document.addEventListener(evt,e=>{ if(typeof USER==='undefined'||(USER.role!=='teacher'&&!USER.isTestAccount)) e.preventDefault(); }));
 /* ================= util ================= */
 const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e;};
-/* 지시문 자동 줄바꿈 — 선생님이 직접 줄바꿈을 넣었으면 그대로 존중하고,
-   "1. ~~ 2. ~~ 3. ~~"처럼 한 줄로 이어붙은 번호 매김 조건이면 번호 앞에서 자동으로 줄을 나눠 예쁘게 보여줘요. */
 const autoFormatPrompt=(text)=>{
   if(!text)return text;
   const t=String(text);
@@ -80,14 +55,8 @@ const autoFormatPrompt=(text)=>{
   return t.replace(/\s+(?=\d{1,2}\.\s)/g,'\n');
 };
 const norm=s=>(s||'').toLowerCase().replace(/[’']/g,"'").replace(/[.,!?;:"]/g,'').replace(/\s+/g,' ').trim();
-/* Pattern Drill의 단어배열·영작·오답 다시 풀기 채점은 대소문자와 문장부호까지 정확히 맞아야 정답으로 인정해요
-   (기존 norm()은 대소문자를 무시하고 문장부호를 아예 지워버려서 너무 관대했어요). 스마트 따옴표만 일반 따옴표로
-   통일하고 공백만 정리할 뿐, 대문자/소문자나 마침표·물음표 등은 그대로 비교해요. */
 const normStrict=s=>(s||'').replace(/[’']/g,"'").replace(/\s+/g,' ').trim();
 const normKo=s=>(s||'').replace(/\s+/g,'').trim();
-/* Pattern Drill에서 "같은 뜻으로 쓰이는 단어/형태"는 맞게 인정하기 위한 목록이에요(예: 과거분사 got/gotten, home/house,
-   영국식·미국식 철자). 한 줄이 한 묶음이고 첫 단어가 대표예요. 더 필요하면 여기에 줄만 추가하면 돼요. 목록에 없는 동의어는
-   영작 채점에서 AI가 따로 판단해요. */
 const WORD_VARIANT_GROUPS=[
   ['got','gotten'],['home','house'],['learned','learnt'],['burned','burnt'],['dreamed','dreamt'],['spelled','spelt'],
   ['spilled','spilt'],['smelled','smelt'],['spoiled','spoilt'],['proved','proven'],['dived','dove'],['sneaked','snuck'],
@@ -119,21 +88,13 @@ function wordVariantTexts(text){
   });
   return out;
 }
-/* norm()으로 다듬은 두 문자열을 그냥 .includes()로 비교하면, 짧은 표현(예: "is","a","go")이 전혀
-   상관없는 다른 단어 속(예: "this","away","going")에 우연히 들어있다는 이유만으로 "포함된다"고 잘못
-   판단할 수 있어요 — Re-Writing에서 "분명 맞게 고쳤는데 완전 다른 단어·문장 때문에 X가 뜬다"는 문제가
-   바로 이거였어요. 그래서 단순 부분 문자열이 아니라, 앞뒤가 글자·숫자로 안 이어지는(=온전한 단어/구
-   경계인) 자리에서만 진짜로 "포함된다"고 인정하도록 이 함수를 써요. */
 const normIncludesPhrase=(hay,phrase)=>{
   if(!phrase)return false;
   const esc=phrase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   try{ return new RegExp('(^|[^a-z0-9])'+esc+'([^a-z0-9]|$)').test(hay); }
   catch(e){ return hay.includes(phrase); }
 };
-/* normIncludesPhrase와 같은 "온전한 단어/구 경계" 기준으로, 그 표현이 몇 번 나오는지 세어요.
-   Re-Writing "삭제" 조건에서 쓰는데 — 원래 글에 같은 표현이 중복으로(여러 번) 쓰였을 수 있어서,
-   "다시 쓴 글에 아예 하나도 없어야 통과"로 보면 다른 자리에서 정당하게 또 쓴 경우까지 오답(✕) 처리돼요.
-   그래서 "원래보다 더 적게 나오면(=문제가 된 자리를 고쳤으면) 통과"로 비교할 수 있게 횟수를 세줘요. */
+/* normIncludesPhrase와 같은 "온전한 단어/구 경계" 기준으로, 그 표현이 몇 번 나오는지 세어요. */
 const countPhraseOccurrences=(hay,phrase)=>{
   if(!phrase)return 0;
   const esc=phrase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -148,10 +109,7 @@ const countPhraseOccurrences=(hay,phrase)=>{
   }
   return count;
 };
-/* Story Writing 단어 칸(en|ko 또는 en|ko|img)을 한 줄씩 나눠 담는 곳이에요. 원래는 "|" 구분자만 인정했는데,
-   AI가 가끔 "|" 대신 "/"나 ":", 심지어 " - " 로 답할 때가 있어서(특히 그림에서 단어를 직접 뽑아낼 때) 그런
-   경우 구분이 아예 안 되고 "브러시 / fur"처럼 한글·영어가 뒤섞인 채로 한 칸에 통째로 들어가 버렸어요.
-   그래서 "|"가 없는 줄은 "/", " : ", " - " 순서로도 시도해서 최대한 en/ko를 갈라내요. */
+/* Story Writing 단어 칸(en|ko 또는 en|ko|img)을 한 줄씩 나눠 담는 곳이에요. */
 function parseWordLine(raw){
   const w=String(raw||'').trim();
   let parts=w.split('|');
@@ -161,18 +119,10 @@ function parseWordLine(raw){
   }
   return {en:(parts[0]||'').trim(),ko:(parts[1]||'').trim(),img:(parts[2]||'').trim()};
 }
-/** 단어장 줄(words 텍스트)을 줄바꿈으로 나눈 뒤, "en|ko" 두 쌍이 줄바꿈 대신 실수로 "/"로 한 줄에
- *  이어 붙은 경우(예: "bathtub|욕조 / water|물")를 원래대로 두 줄("bathtub|욕조", "water|물")로 갈라줘요.
- *  이 문제가 있으면 parseWordLine이 두 번째 "|" 앞부분("욕조 / water")을 통째로 뜻 칸에 넣어버려서
- *  카드 뒤집기·짝 연결하기 등에서 "욕조 / water"처럼 뜻이 뒤섞여 보였어요.
- *  "en|ko|이미지주소"처럼 원래부터 "|"가 2개이고 뒤의 이미지 주소에 "/"가 들어있는 정상 형식은
- *  건드리지 않도록, "/"로 나눴을 때 조각마다 정확히 "|"가 1개씩만 있을 때만 두 줄로 분리해요. */
 function splitWordLines(raw){
   const lines=String(raw||'').split('\n').map(s=>s.trim()).filter(Boolean);
   const out=[];
   lines.forEach(line=>{
-    // AI가 줄바꿈 대신 쉼표로 이어 붙여 줄 때가 있어요("knitting|뜨개질,kitten|새끼 고양이,yarn") — 쉼표 뒤에 새 영어
-    // 단어가 시작되는 경우에만 갈라요(한국어 뜻 안의 쉼표 "뛰다, 달리다"는 그대로 둬요).
     if(line.indexOf(',')>-1){
       const segs=line.split(/\s*,\s*(?=[A-Za-z][A-Za-z '\-]*(?:\||,|$))/).map(x=>x.trim()).filter(Boolean);
       if(segs.length>1){segs.forEach(sg=>out.push(sg));return;}
@@ -187,11 +137,7 @@ function splitWordLines(raw){
   });
   return out;
 }
-/** 스토리라이팅 "AI로 질문·단어 채우기"에서, 프롬프트로 "색깔 형용사 붙이지 마"라고 시켜도 AI가
- *  가끔 "green gloves"·"초록 장갑"처럼 색을 붙여서 줄 때가 있어요. 프롬프트만 믿지 않고, 받은 단어의
- *  맨 앞 단어가 색깔이면 여기서 한 번 더 걸러내요(안전망). 또 색만 다르고 사물은 같은 단어("bucket"과
- *  "green bucket")가 서로 다른 그림에서 중복으로 안 걸러지던 것도, 색을 떼고 나면 완전히 같은 문자열이
- *  되어서 다른 그림의 단어 목록(otherWords)과 비교했을 때 더 잘 걸러져요. */
+/* 스토리라이팅 "AI로 질문·단어 채우기"에서, 프롬프트로 "색깔 형용사 붙이지 마"라고 시켜도 AI가 가끔 "green gloves"·"초록 장갑"처럼 색을 붙여서 줄 때가 있어요. */
 const COLOR_WORDS_EN=['red','orange','yellow','green','blue','navy','purple','violet','pink','brown','black','white','gray','grey','gold','silver','dark','light'];
 const COLOR_WORDS_KO=['빨간','빨강','빨간색','주황','주황색','노란','노랑','노란색','초록','초록색','연두','연두색','파란','파랑','파란색','남색','보라','보라색','분홍','분홍색','갈색','검은','검정','검은색','하얀','하양','하얀색','흰','회색','은색','금색'];
 function stripColorAdj(text,colorList){
@@ -225,16 +171,9 @@ function stripColorFromWordLine(line){
 const sc=t=>(t||"").split(/[.?!\n]+/).map(x=>x.trim()).filter(Boolean).length;
 const fmtDur=ms=>{const s=Math.max(0,Math.round((ms||0)/1000));const m=Math.floor(s/60),r=s%60;return m>0?(m+'분 '+r+'초'):(r+'초');};
 const genSubId=()=>(USER.id||'anon')+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
-// ⚠️ 예전엔 제출할 때마다 매번 새 랜덤 subId(genSubId)를 만들어서, 같은 과제를 두 번 내면(더블클릭,
-// 실수로 다시 제출, "수정해서 다시 내기" 등) 문서가 하나 더 늘어났어요. 그래서 서버가 나중에 따로
-// "중복 정리"를 해줘야 했는데, 애초에 "같은 학생 + 같은 챕터 + 같은 제목"이면 항상 똑같은 문서
-// ID가 나오게 만들면 저장할 때 자동으로 그 문서를 덮어써서(overwrite) 중복 자체가 생기지 않아요.
-// (문서 ID로만 쓰이는 값이라 사람이 읽을 일은 없어요 — 특수문자만 안전하게 다듬어요.)
+// ⚠️ 예전엔 제출할 때마다 매번 새 랜덤 subId(genSubId)를 만들어서, 같은 과제를 두 번 내면(더블클릭, 실수로 다시 제출, "수정해서 다시 내기" 등) 문서가 하나 더 늘어났어요.
 const submissionDocId=(chapter,point)=>'sub_'+[USER.id||'anon',chapter,point].map(s=>String(s||'').replace(/[^a-zA-Z0-9가-힣_-]/g,'_')).join('__');
 // 글 제출 저장 자체는 서버가 이제 바로 응답하고, AI 첨삭은 이 함수로 따로(기다리지 않고) 요청해요.
-// 제출 저장 fetch가 끝난 뒤(=Firestore에 이미 저장된 뒤)에 불러야, generateFeedbackNow가 그 문서를
-// 찾다가 "아직 없음" 오류를 내는 경우가 없어요. 실패해도(네트워크 문제 등) 조용히 넘어가요 —
-// 선생님 화면의 "⚡ AI 첨삭 지금 생성하기" 버튼으로 언제든 다시 만들 수 있어요.
 function triggerAiFeedbackNow(subId,academy){
   if(!SUBMIT_URL||!subId)return;
   fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'generateFeedbackNow',subId,academy:academy||''})}).catch(()=>{});
@@ -242,7 +181,6 @@ function triggerAiFeedbackNow(subId,academy){
 const wc=t=>((t||"").trim().match(/[A-Za-z']+/g)||[]).length;
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return (window.__m||{})[k]||null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){(window.__m=window.__m||{})[k]=v}}};
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-function scramble(ans){const w=ans.replace(/[.?!]$/,'').split(/\s+/);if(w.length<2)return w;let s=shuffle(w);let t=0;while(s.join(' ')===w.join(' ')&&t++<6)s=shuffle(w);return s;}
 const undl=s=>s.replace(/\[\[(.+?)\]\]/g,'<u>$1</u>');
 /* 단어 카드를 누르면 영어 발음을 들려줘요 (브라우저 내장 음성 합성 — 별도 서버·API 필요 없어요). */
 function speakWord(text){
@@ -254,9 +192,7 @@ function speakWord(text){
     speechSynthesis.speak(u);
   }catch(e){}
 }
-/* 학생이 기사 본문 문장을 그대로(단어 순서까지 똑같이) minWords개 이상 이어서 베꼈는지 찾아줘요.
- * 베낀 부분이 있으면 그 구절을, 없으면 null을 돌려줘요. 붙여넣기 자체는 이미 사이트 전체에서 막혀 있지만,
- * 그래도 직접 타이핑해서 그대로 옮겨 적는 것까지는 막을 수 없어서, 글 내용을 검사해서 잡아내는 방식이에요. */
+/* 학생이 기사 본문 문장을 그대로(단어 순서까지 똑같이) minWords개 이상 이어서 베꼈는지 찾아줘요. */
 function findCopiedRun(bodyText,summaryText,minWords,excludeWords){
   minWords=minWords||3;
   const exSet=(excludeWords&&excludeWords.size)?excludeWords:null;
@@ -275,7 +211,6 @@ function findCopiedRun(bodyText,summaryText,minWords,excludeWords){
 }
 
 /* ================= CONTENT (WRITING 표준 목차) ================= */
-/* point: {id,title,explain(html with .key via {k,note}), quiz[10], arrange[15]{ko,a}, compose[15]{k,a,h,alt}, task{prompt,conds,sample}} */
 
 const P_be1={ id:'L1C1U1', title:'be동사의 긍정문',
  explain:{lead:[{t:'be동사는 '},{k:'am / are / is',n:'주어에 따라 달라져요. I → am, You/We/They/복수 → are, He/She/It/단수 → is.'},{t:' 세 가지가 있고, "~이다 / ~에 있다"라는 뜻이에요. 주어에 따라 '},{k:'알맞은 형태',n:'I am, You are, He is 처럼 짝이 정해져 있어요.'},{t:'를 골라 써요. 줄여서 '},{k:"I'm, You're, He's",n:"I am→I'm, You are→You're, He is→He's 로 줄일 수 있어요."},{t:' 로도 써요.'}],
@@ -778,10 +713,7 @@ const P_some={ id:'L1C6U3', title:'one, some, any',
 };
 
 /* 레벨/챕터/포인트 구조 (표준 목차). ready:true 인 point 만 학습 가능 */
-/* 초5(id:'L0')는 Story Writing 전용 레벨이라 Pattern Drill 챕터가 없어요. 다른 레벨(L1/L2/L3)처럼
-   코드에 직접 고정해뒀기 때문에, 스프레드시트의 "레벨" 탭이나 "🔄 사이트에 반영하기"와 상관없이
-   새 index.html을 올리는 즉시 항상 홈 화면에 나타나요. Story Writing 컨텐츠의 "레벨" 칸에는
-   이 고정 id인 "L0"을 그대로 적으면 돼요. */
+/* 초5(id:'L0')는 Story Writing 전용 레벨이라 Pattern Drill 챕터가 없어요. */
 const LEVELS=[
  {id:'L0',name:'초5',book:'WRITING PICTURE',chapters:[]},
  {id:'L1',name:'초6',book:'WRITING LEVEL 1',chapters:[
@@ -827,14 +759,8 @@ const LEVELS=[
    {id:'L3C12',t:'CHAPTER 12 특수 구문',points:[{id:'L3C12U1',title:'강조 / 도치',soon:true},{id:'L3C12U2',title:'생략 / 동격 / 부정',soon:true}]}
  ]}
 ];
-/* 선생님이 "🏷️ 레벨 관리" 화면에서 추가하거나 이름을 바꾼 레벨 목록이에요 (id/name/book/seq).
-   "🔄 사이트에 반영하기"를 누르면 이 자리가 최신 내용으로 채워져요. 기존 레벨(L1/L2/L3)은 이름·교재명만
-   덮어쓰고, 새로 추가된 레벨은 Pattern Drill 챕터 없이(Paragraph Writing/Article/수행평가/Re-Writing은 바로
-   가능) LEVELS 맨 뒤에 추가돼요. */
+/* 선생님이 "🏷️ 레벨 관리" 화면에서 추가하거나 이름을 바꾼 레벨 목록이에요 (id/name/book/seq). "🔄 사이트에 반영하기"를 누르면 이 자리가 최신 내용으로 채워져요. */
 let LEVELS_DATA=[];
-// 문법 드릴(Pattern Drill) "조건 영작"의 전체 분량 기준 — 코드에 고정된 숫자가 아니라, 스프레드시트
-// '설정' 탭(PATTERN_DRILL_MIN_WORDS·PATTERN_DRILL_MIN_SENTENCES)에서 매번 새로 받아와서 채워요.
-// 서버에서 못 받아오면(네트워크 오류 등) 이 기본값(100단어·8문장)으로 계속 동작해요.
 let DRILL_MIN_WORDS=100,DRILL_MIN_SENTENCES=10;
 function applyLevelsData(){
   if(!Array.isArray(LEVELS_DATA)||!LEVELS_DATA.length)return;
@@ -847,18 +773,13 @@ function applyLevelsData(){
   const order={};bySeq.forEach((d,i)=>{order[d.id]=i;});
   LEVELS.sort((a,b)=>(order[a.id]!==undefined?order[a.id]:999)-(order[b.id]!==undefined?order[b.id]:999));
 }
-/* 초5(id:'L0')는 Story Writing 전용으로 코드에 고정해둔 레벨이라 "레벨" 시트의 seq 정렬 대상이 아니에요.
-   그래서 위 정렬 뒤에 항상 맨 앞으로 다시 옮겨서, 스프레드시트 순서 설정과 상관없이 늘 첫 번째 탭으로 보이게 해요. */
+/* 초5(id:'L0')는 Story Writing 전용으로 코드에 고정해둔 레벨이라 "레벨" 시트의 seq 정렬 대상이 아니에요. */
 function pinStoryLevelFirst(){
   const idx=LEVELS.findIndex(l=>l.id==='L0');
   if(idx>0){const [l0]=LEVELS.splice(idx,1);LEVELS.unshift(l0);}
 }
 
-/* 선생님이 "🏷️ 레벨 관리 > Pattern Drill 챕터/유닛" 화면에서 추가한 챕터·유닛 구성이에요.
-   "🔄 사이트에 반영하기"를 누르면 이 자리가 최신 내용으로 채워져요. 기존 챕터(id로 매칭)는 제목만
-   덮어쓰고, 새 챕터는 해당 레벨의 챕터 목록 맨 뒤에 추가돼요. 유닛도 마찬가지로 기존 id는 제목만
-   덮어쓰고(퀴즈/설명 등 실제 컨텐츠는 그대로 유지) 새 id는 "준비 중" 자리로 추가돼서,
-   선생님이 "✏️ 컨텐츠 수정/추가"에서 바로 내용을 채울 수 있어요. */
+/* 선생님이 "🏷️ 레벨 관리 > Pattern Drill 챕터/유닛" 화면에서 추가한 챕터·유닛 구성이에요. */
 let PATTERN_STRUCTURE_DATA=[];
 function applyPatternStructureData(){
   if(!Array.isArray(PATTERN_STRUCTURE_DATA)||!PATTERN_STRUCTURE_DATA.length)return;
@@ -876,14 +797,6 @@ function applyPatternStructureData(){
   });
 }
 
-/* ===== 파이어스토어(마이그레이션된) 콘텐츠는 "한 줄에 하나씩" 적는 평문 텍스트 필드
-   (quizText/arrangeText/composeText/explainPartsText/taskCondText/vocabText/condText 등)로
-   저장돼요 — 콘텐츠 작성 화면(CONTENT_FORMS)에서 선생님이 입력하는 형식 그대로예요.
-   예전 Apps Script 백엔드는 이 평문을 화면이 바로 쓸 수 있는 배열/객체(quiz:[...] 등)로
-   서버에서 미리 파싱해서 내려줬는데, 그 파싱 코드(Code_full_v2.gs)는 새 백엔드로 안 옮겨왔어요.
-   그래서 여기 클라이언트 쪽에 그 파싱 로직을 그대로 옮겨왔어요 — 이 함수들이 없으면 실시간으로
-   받아온 콘텐츠의 quiz/arrange/compose/task 등이 비어있는 텍스트 상태로 남아서 화면에서
-   "Cannot read properties of undefined" 같은 오류가 나요. */
 function parseCondText(text){
   return String(text||'').split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
     const bar=line.indexOf('|');
@@ -894,10 +807,6 @@ function parseCondText(text){
     return {label,regex:rest};
   });
 }
-/* 학생이 축약형(I'm, she's, we're, I'll, I've, I'd, don't, can't…)이나 곡선 따옴표(’)로 써도 조건 검사가
-   "문법을 안 썼다"고 잘못 판단하지 않게, 글을 풀어쓴 형태로도 한 번 더 검사해요. 조건 정규식이 am/is/are/
-   will/have/would/not 같은 단어를 글자 그대로만 찾는 경우가 많아서(콘텐츠 수십 군데), 정규식을 하나하나
-   고치는 대신 여기서 한꺼번에 보완해요. 's와 'd는 뜻이 둘이라(is/has, would/had) 두 가지로 풀어서 둘 다 확인해요. */
 function expandContractionVariants(text){
   const base=String(text||'').replace(/[’‘`]/g,"'");
   const common=s=>s
@@ -921,8 +830,6 @@ function testWithContractions(test){
 }
 function condsToTests(conds){
   return (conds||[]).map(c=>{let test;
-    // 라벨에 "10개 이상"처럼 숫자가 적혀 있는데 저장된 문장수 기준(예: 3)이 다르면 라벨이 맞는 거예요
-    // (L1C8U2·L1C8U3·L3C11U1·L3C8U3·L3C9U3가 라벨은 10개인데 기준이 3으로 잘못 저장돼 있었어요).
     if(typeof c.minSentences==='number'){const lm=String(c.label||'').match(/(\d+)\s*(?:개|문장)\s*이상/);const m=lm?Number(lm[1]):c.minSentences;test=t=>sc(t)>=m;}
     // (?i) 같은 인라인 플래그는 자바스크립트가 지원하지 않아 컴파일 오류 → 항상 통과로 처리돼 아무것도 검사 못 했어요. 떼어내요(어차피 i 플래그를 붙여요).
     else if(c.regex){try{const re=new RegExp(String(c.regex).replace(/\(\?i\)/g,''),'i');test=testWithContractions(t=>re.test(t));}catch(e){test=()=>true;}}
@@ -941,8 +848,6 @@ function parseExplainPartsText(text){
   });
 }
 function parseQuizText(text){
-  /* 문제 앞에 안내문이 따로 한 줄로 있는 경우("빈칸에 알맞은 것을 고르세요.\nI want ___ pizza. | ...")에는
-     '|'가 없는 줄을 다음 문제 앞에 붙여서 한 문제로 만들어요(예전에는 보기 없는 빈 문제가 따로 생겼어요). */
   const lines=[];let pre='';
   String(text||'').split('\n').map(x=>x.trim()).filter(Boolean).forEach(l=>{
     if(l.indexOf('|')<0){pre+=(pre?' ':'')+l;return;}
@@ -1094,9 +999,6 @@ const PARA={
  }]
 };
 
-/** Paragraph Writing 주제의 "문법 태그"(grammar)를 그 레벨의 Pattern Drill 챕터 제목과 대조해서,
- *  몇 챕터에 해당하는지 알아내요(예: 문법 태그가 "조동사"면 "CHAPTER 04 조동사"를 찾아 4를 돌려줘요).
- *  선생님이 "챕터 번호" 칸을 직접 안 채워도, 문법 태그만 맞게 적어주면 자동으로 챕터 번호가 매겨져요. */
 function inferChapFromPatternDrill(level,grammarTag){
   const lv=LEVELS.find(l=>l.id===level);
   const needle=String(grammarTag||'').trim();
@@ -1115,15 +1017,11 @@ function inferChapFromPatternDrill(level,grammarTag){
 let GENPARA=[];//GENPARA_INJECT
 let GENARTICLE=[];
 function mergePara(){const CHMAP={'PW-can':4,'PW-perfect':2,'PW-if':10};
-  // remergeContent()가 실시간 구독 때문에 반복 호출될 수 있어서, 매번 다시 채우기 전에 지난 번에
-  // 넣어둔 라이브 콘텐츠(_live로 표시해둠)만 골라 비워요 — 안 그러면 새로고침 없이 계속 쌓여서
-  // 같은 문단쓰기 주제가 목록에 중복으로 여러 번 나타나요(코드에 내장된 기본 주제는 그대로 둬요).
   Object.keys(PARA).forEach(k=>{ PARA[k]=PARA[k].filter(t=>!t._live); });
   Object.keys(PARA).forEach(k=>PARA[k].forEach(t=>{if(CHMAP[t.id]!=null)t.chap=CHMAP[t.id];}));
   GENPARA.forEach(t=>{if(t&&t.level&&PARA[t.level]){
     t.ready=true;t._live=true;
-    // "챕터 번호" 칸을 안 채워서 목록에서 몇 챕터인지 안 보이고 헷갈리던 문제 — 비어있으면
-    // 문법 태그로 Pattern Drill 챕터를 찾아 자동으로 채워요(그래도 못 찾으면 비워둬요).
+    // "챕터 번호" 칸을 안 채워서 목록에서 몇 챕터인지 안 보이고 헷갈리던 문제 — 비어있으면 문법 태그로 Pattern Drill 챕터를 찾아 자동으로 채워요(그래도 못 찾으면 비워둬요).
     if(t.chap==null||String(t.chap).trim()===''){
       const inferred=inferChapFromPatternDrill(t.level,t.grammar);
       if(inferred!=null)t.chap=inferred;
@@ -1144,8 +1042,6 @@ function matchAudience(target,val){
   const list=t.split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
   const v=String(val||'').trim();
   if(list.includes(v))return true;
-  // 학년이 "중2"처럼 학교급이 붙어 저장돼도, 예전처럼 대상 학년을 숫자("2")로만 적어둔 콘텐츠가 계속 보이게
-  // 숫자 부분으로도 맞춰봐요(숫자만 적은 대상은 학교급 구분 없이 같은 숫자 학년 전체에 보여요).
   const m=v.match(/^(?:초|중|고)(\d+)$/);
   return !!(m&&list.includes(m[1]));
 }
@@ -1159,9 +1055,7 @@ function matchAudienceSchool(target,school){
   const v=normSchoolName(school);
   return t.split(/[,，、]/).map(x=>x.trim()).filter(Boolean).some(x=>normSchoolName(x)===v);
 }
-/* 학년 비교 — 학생 쪽이 "1"(숫자만)·"중1"·"1학년"·"중1학년" 중 어떻게 저장돼 있든, 콘텐츠 대상 학년이 "1"·"중1"·"1학년"
-   어떻게 적혀 있든 맞춰요. 대상에 학교급(초/중/고)이 붙어 있으면 학생의 학교급(학교 이름 끝글자나 학년 값)과도 같아야 하고,
-   학생 쪽 학교급을 알 수 없으면(숫자만 저장된 학생) 숫자만 같으면 맞는 걸로 봐요. */
+/* 학년 비교 — 학생 쪽이 "1"(숫자만)·"중1"·"1학년"·"중1학년" 중 어떻게 저장돼 있든, 콘텐츠 대상 학년이 "1"·"중1"·"1학년" 어떻게 적혀 있든 맞춰요. */
 function matchAudienceGrade(target,school,grade){
   const t=String(target||'').trim();
   if(!t)return true;
@@ -1176,15 +1070,7 @@ function matchAudienceGrade(target,school,grade){
   });
 }
 function visibleToUser(item){
-  // 학생계정 탭에서 "테스트계정" 칸을 표시해둔 계정은, 학교/학년/반으로 공개 대상이 좁혀진 컨텐츠(예:
-  // 특정 학교·학년 전용 수행평가)까지 전부 보여요 — 선생님이 지금 등록된 모든 컨텐츠를 학생 입장에서
-  // 한 번에 둘러보고 테스트하고 싶을 때 쓰라고 만든 계정이에요. (교사 미리보기 중에는 이 계정으로
-  // 로그인한 게 아니라 실제 그 학생 기준으로 봐야 하니 이 예외를 적용하지 않아요.)
   if(USER.isTestAccount&&!TEACHER_PREVIEW)return true;
-  // 선생님이 학생 화면을 미리보기(TEACHER_PREVIEW) 하는 중이면, 공개 대상 매칭은 지금 로그인한
-  // 선생님 계정(학교/학년/반이 보통 비어있음)이 아니라 "미리보는 그 학생" 기준으로 해야 해요.
-  // 안 그러면 특정 학교/학년/반으로 제한된 컨텐츠(예: 수행평가)가 선생님 화면에서는 아예 안 보여서,
-  // 학생은 실제로 제출했는데 선생님은 그 글을 찾아 들어갈 방법이 없어지는 문제가 생겨요.
   const school=TEACHER_PREVIEW?TEACHER_PREVIEW.school:USER.school;
   const grade=TEACHER_PREVIEW?TEACHER_PREVIEW.schoolGrade:USER.schoolGrade;
   const cls=TEACHER_PREVIEW?TEACHER_PREVIEW.cls:USER.cls;
@@ -1199,8 +1085,7 @@ function toArticlePoint(g){
 }
 const ARTICLE={};
 function mergeArticle(){
-  // remergeContent()가 실시간 구독 때문에 반복 호출돼도 목록이 계속 쌓이지 않도록, 다시 채우기
-  // 전에 항상 한 번 비워요(mergeStory와 같은 방식).
+  // remergeContent()가 실시간 구독 때문에 반복 호출돼도 목록이 계속 쌓이지 않도록, 다시 채우기 전에 항상 한 번 비워요(mergeStory와 같은 방식).
   Object.keys(ARTICLE).forEach(k=>{ delete ARTICLE[k]; });
   (typeof GENARTICLE!=='undefined'?GENARTICLE:[]).forEach(g=>{
     if(!g||!g.level)return;
@@ -1220,13 +1105,11 @@ function toExamPoint(g){
 }
 const EXAM={};
 function mergeExam(){
-  // remergeContent()가 실시간 구독 때문에 반복 호출돼도 목록이 계속 쌓이지 않도록, 다시 채우기
-  // 전에 항상 한 번 비워요(mergeStory와 같은 방식).
+  // remergeContent()가 실시간 구독 때문에 반복 호출돼도 목록이 계속 쌓이지 않도록, 다시 채우기 전에 항상 한 번 비워요(mergeStory와 같은 방식).
   Object.keys(EXAM).forEach(k=>{ delete EXAM[k]; });
   (typeof GENEXAM!=='undefined'?GENEXAM:[]).forEach(g=>{
     if(!g)return;
     // ⚠️ 예전엔 "레벨" 칸이 비어 있는 수행평가는 목록에서 통째로 빠져서(대상 학교·학년을 맞게 적어도) 학생에게 안 보였어요.
-    // 수행평가는 레벨이 아니라 대상 학교·학년·반으로 공개하니, 레벨이 비어 있어도 목록에 넣어줘요.
     const key=g.level||'_none';
     (EXAM[key]=EXAM[key]||[]).push(toExamPoint(g));
   });
@@ -1245,9 +1128,7 @@ function toStoryTopic(g){
     minWords:Number(g.minWords||0)||0,
     targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||''};
 }
-/** 선생님이 Story Writing 제목 앞에 "[1-2]"처럼 번호를 붙여서 순서를 관리하고 계셔서, 그 번호
- *  기준으로 정렬해요. 서버에서 받아오는 순서(등록한 순서)가 뒤섞여 있어도 이 번호대로 보이게 해요.
- *  번호가 없는 제목은 번호 있는 것들 뒤로, 원래 순서 그대로 보여요. */
+/* 선생님이 Story Writing 제목 앞에 "[1-2]"처럼 번호를 붙여서 순서를 관리하고 계셔서, 그 번호 기준으로 정렬해요. */
 function storyTitleSortKey(title){
   const m=String(title||'').trim().match(/^\[(\d+)\s*-\s*(\d+)\]/);
   if(m)return [0,Number(m[1]),Number(m[2])];
@@ -1265,12 +1146,7 @@ function sortStoryList(list){
 }
 const STORY={};
 function mergeStory(){
-  // loadLiveContent()는 첫 접속 때뿐 아니라 선생님이 레벨/컨텐츠를 저장한 뒤에도(사이트를 새로고침
-  // 안 해도 바로 보이게 하려고) 다시 호출돼요. 그런데 STORY[레벨]에 그냥 push만 하면, 다시 불릴 때마다
-  // "이미 들어있던 것 + 새로 받아온 것"이 계속 쌓여서 같은 이야기가 화면에 여러 번 중복으로 보이는
-  // 문제가 있었어요(문법 드릴·문단 쓰기 등은 아이디를 key로 쓰는 객체라 다시 불러도 덮어써질 뿐
-  // 안 늘어나는데, Story Writing만 배열에 push하는 방식이라 이 문제가 있었어요). 그래서 매번 다시
-  // 채우기 전에 지금까지 쌓인 내용을 한 번 비우고 시작해요.
+  // loadLiveContent()는 첫 접속 때뿐 아니라 선생님이 레벨/컨텐츠를 저장한 뒤에도(사이트를 새로고침 안 해도 바로 보이게 하려고) 다시 호출돼요.
   Object.keys(STORY).forEach(k=>{ delete STORY[k]; });
   (typeof GENSTORY!=='undefined'?GENSTORY:[]).forEach(g=>{
     if(!g||!g.level)return;
@@ -1281,19 +1157,12 @@ function mergeStory(){
 
 /* ================= app state ================= */
 let USER={id:'',name:'',role:'student',school:'',schoolGrade:'',cls:'',academy:'',isAdmin:false,isAcademyAdmin:false,isTestAccount:false},curLevel='L1';
-/* 선생님이 학생 목록에서 학생을 고르면, 그 학생 이름으로 이 값이 채워져요. 이 값이 있는 동안은
-   학생용 홈 화면(viewHome)·각 트랙 메뉴 화면이 "그 학생이 이미 낸 글이 있는지" 보여주는 미리보기
-   모드로 동작해요 — 실제로 문제를 풀거나 글을 쓸 수는 없고, 커리큘럼을 죽 둘러보다가 항목을 누르면
-   그 학생이 그 항목에 낸 글(여러 번 냈으면 최신 글 + "이전 제출 보기")을 볼 수 있어요. */
+/* 선생님이 학생 목록에서 학생을 고르면, 그 학생 이름으로 이 값이 채워져요. */
 let TEACHER_PREVIEW=null;
-/* type/point(제목)만으로 확인해요 — Pattern Drill만 고유 id(챕터란에 유닛 id가 그대로 들어가요)가
-   있고, 나머지(Paragraph/Article/수행평가/Story)는 제출할 때 제목만 저장되기 때문이에요. */
 function teacherPreviewSubsFor(chapterKey,title){
   if(!TEACHER_PREVIEW)return[];
   return subsMatchFor(TEACHER_PREVIEW.subs,chapterKey,title);
 }
-/* teacherPreviewSubsFor와 같은 매칭 규칙을, 임의의 제출물 배열(subs)에 대해서 쓸 수 있게 뽑아둔
-   버전이에요 — 아래 reconcileDoneFromServer에서 "내 제출 내역"에 대해 똑같은 규칙으로 매칭할 때 써요. */
 function subsMatchFor(subs,chapterKey,title){
   return (subs||[]).filter(s=>{
     if(s.chapter===chapterKey&&(title===undefined||s.point===title))return true;
@@ -1301,13 +1170,6 @@ function subsMatchFor(subs,chapterKey,title){
     return false;
   });
 }
-/* ⚠️ "완료" 표시를 그동안 각 목록 화면(Pattern Drill·Paragraph·Article·수행평가·Story)마다
- *  이 기기의 localStorage(loadProg)만 보고 켰는데, 이건 "이 브라우저에서 저장한 기록"일 뿐이라
- *  기기를 바꾸거나, 예전 사이트(마이그레이션 이전)에서 이미 낸 글은 로컬 기록이 없어서 실제로는
- *  제출했는데도 "안 낸 것"처럼 보이는 문제가 있었어요(Olivia·Cain처럼 마이그레이션 전에 낸 글이
- *  대표적인 예). 그래서 화면은 우선 로컬 기록으로 빠르게 그리고, 그 아래에서 서버에 실제 저장된
- *  "내 제출 내역"과 다시 한 번 대조해서 필요하면 완료 표시를 새로 켜줘요(이미 켜져 있으면 건너뛰어요).
- *  rowsByKey: { 아무_고유키: {row, dot, meta, chapterKey, title, doneLabel} } */
 function reconcileDoneFromServer(rowsByKey){
   if(!USER||!USER.id||!SUBMIT_URL)return;
   const keys=Object.keys(rowsByKey||{});
@@ -1325,15 +1187,12 @@ function reconcileDoneFromServer(rowsByKey){
         r.row.classList.add('done');
         if(r.dot)r.dot.textContent='✓';
         if(r.meta)r.meta.textContent=r.doneLabel||'다시 풀기';
-        // 화면 표시만 "완료"로 바꾸는 게 아니라, onclick이 실제로 참조하는 state.done도 같이
-        // 켜줘야 그 즉시(새로고침 없이) 눌렀을 때 review 모드(마지막 글로 바로 이동)로 들어가요.
         if(r.state)r.state.done=true;
       });
     }catch(e){}
   })();
 }
-/* AI로 조건 확인하기 — 정규식으로 판단하기 애매한 문법 조건도 AI가 글 전체를 읽고 직접 판단해줘요.
-   너무 자주 누르지 못하도록 클라이언트에서도 쿨다운(초읽기)을 걸어요 (서버에서도 한 번 더 막아줘요). */
+/* AI로 조건 확인하기 — 정규식으로 판단하기 애매한 문법 조건도 AI가 글 전체를 읽고 직접 판단해줘요. */
 const AI_COND_CHECK_COOLDOWN_SEC=20;
 function addAiCondCheckButton(container,ul,getText,getOriginal){
   const row=el('div');row.style.cssText='display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap';
@@ -1364,9 +1223,6 @@ function addAiCondCheckButton(container,ul,getText,getOriginal){
       const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'checkConditionsAI',studentId:USER.id,text,original,conditions:labels})});
       let data=null;try{data=await res.json();}catch(e){}
       if(!data||data.ok===false)throw new Error((data&&data.error)||'AI 조건 확인 실패');
-      // ⚠️ 서버 응답은 {result:{results:[{condition,met,note}, ...]}} 형태인데, 예전 코드가
-      // data.results[i](최상위·boolean 취급)를 그대로 읽어서 매번 undefined 배열을 인덱싱하다가
-      // 그대로 오류가 나버렸어요("체크 안 되고 오류남"의 원인). result.results[i].met을 읽도록 고쳤어요.
       const results=(data.result&&Array.isArray(data.result.results))?data.result.results:[];
       items.forEach((li,i)=>{const r=results[i];const ok=!!(r&&r.met);li.className=ok?'pass':'fail';li.querySelector('.mk').textContent=ok?'✓':'✕';});
       aiMsg.className='fx ok';aiMsg.textContent='✅ AI가 조건을 다시 확인했어요.';
@@ -1380,15 +1236,8 @@ function addAiCondCheckButton(container,ul,getText,getOriginal){
 const SESSION_KEY='ewl2_session';
 function saveSession(){try{store.set(SESSION_KEY,JSON.stringify(USER));}catch(e){}}
 function loadSession(){try{const raw=store.get(SESSION_KEY);if(!raw)return null;const u=JSON.parse(raw);if(!u||!u.id)return null;return u;}catch(e){return null;}}
-/* 선생님이 특정 학생 화면(미리보기)을 보다가 새로고침하면 항상 선생님 홈 화면으로 돌아가버리는
-   문제가 있었어요 — 이 사이트는 화면 전환을 URL 없이 자바스크립트로만 하다 보니, 새로고침하면
-   지금 어떤 학생을 보고 있었는지 기억할 방법이 없었어요. 그래서 "지금 어느 학생을 보고 있는지"만
-   따로 저장해뒀다가, 새로고침으로 다시 시작할 때(boot) 선생님 홈 대신 그 학생 화면으로 바로
-   돌아가게 해요. (학생 계정 쪽은 화면을 딱 하나만 더 깊이 들어갈 수 있는 구조가 아니라서 — 예:
-   퀴즈 도중 새로고침 — 여기선 다루지 않고, 레벨 홈 복원은 예전부터 되던 대로 그대로 둬요.) */
 const TEACHER_NAV_KEY='ewl_teacher_nav';
-// subId를 같이 저장해두면, 새로고침했을 때 학생 홈 화면이 아니라 실제로 보고 있던 그 제출물의
-// 첨삭 화면까지 바로 복원할 수 있어요. subId를 생략하면(학생 홈 화면으로 나갈 때) 그 부분만 지워요.
+// subId를 같이 저장해두면, 새로고침했을 때 학생 홈 화면이 아니라 실제로 보고 있던 그 제출물의 첨삭 화면까지 바로 복원할 수 있어요.
 function saveTeacherNav(studentId,studentName,subId){try{store.set(TEACHER_NAV_KEY,JSON.stringify({studentId,studentName,subId:subId||''}));}catch(e){}}
 function clearTeacherNav(){try{store.set(TEACHER_NAV_KEY,'');}catch(e){}}
 function loadTeacherNav(){try{const raw=store.get(TEACHER_NAV_KEY);if(!raw)return null;const n=JSON.parse(raw);if(!n||!n.studentId)return null;return n;}catch(e){return null;}}
@@ -1425,8 +1274,6 @@ async function fetchDraft(chapter,point){
 function saveDraftNow(chapter,point,stObj){
   if(!SUBMIT_URL)return;
   try{
-    // keepalive:true — 문제를 푼 직후 바로 탭/브라우저를 닫아도 이 저장 요청이 중간에 취소되지 않게 해요
-    // (예전엔 닫는 순간 요청이 끊겨서 방금 푼 문제까지의 진행 상황이 서버에 안 남는 경우가 있었어요).
     fetch(SUBMIT_URL,{method:'POST',keepalive:true,headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'saveDraft',id:USER.id,name:USER.name,academy:USER.academy||'',chapter:chapter,point:point,draft:JSON.stringify(stObj)})}).catch(()=>{});
   }catch(e){}
 }
@@ -1454,18 +1301,7 @@ function draftBanner(savedAt){
 /* view helpers */
 function clearStage(){stage.innerHTML='';}
 let EWL_POPSTATE_BOUND=false;
-/* 브라우저/모바일 기기의 "뒤로가기"를 누르면 화면 안 "◀ 뒤로" 버튼이 아니라 사이트 자체를 나가버리는
-   문제가 있었어요 — 이 사이트는 페이지 이동 없이 화면만 바꿔치기하는 SPA라서, 브라우저 히스토리에
-   아무것도 안 쌓이면 뒤로가기가 곧바로 이 사이트를 열기 전 페이지로 나가버려요. 그래서 화면이 바뀔
-   때마다(mountView가 호출될 때마다) 히스토리를 하나씩 쌓아두고, 뒤로가기(popstate)가 감지되면 지금
-   화면에 이미 있는 "◀ 뒤로" 버튼을 코드로 대신 눌러줘서, 실제로 사이트 안에서 한 단계만 뒤로
-   가게 만들어요. 뒤로가기 버튼이 없는 화면(맨 처음 홈 화면 등)에서는 그대로 사이트를 나가요 —
-   그게 자연스러운 동작이에요. */
 function mountView(build){
-  // 새 버전이 배포된 걸 감지해두었으면(NEW_VERSION_AVAILABLE), 다음 화면 전환 시점에 새 화면을
-  // 그리는 대신 페이지를 통째로 새로고침해서 최신 코드를 받아와요 — "다른 버튼을 누르면 자동으로
-  // 최신 버전이 반영되게" 해달라는 요청을 이렇게 구현했어요. 화면이 바뀌는 순간(=원래도 지금
-  // 화면을 떠나는 시점)에만 일어나서, 한창 입력 중인 화면에서 갑자기 새로고침되는 일은 없어요.
   if(typeof NEW_VERSION_AVAILABLE!=='undefined'&&NEW_VERSION_AVAILABLE){location.reload();return;}
   clearStage();nav.classList.remove('on');clearViewUnsubs();const v=el('div','view active');const w=el('div','wrap');v.appendChild(w);stage.appendChild(v);prog.style.width='0';build(w);
   try{history.pushState({ewlNav:true},'',location.href);}catch(e){}
@@ -1481,16 +1317,10 @@ function mountView(build){
 
 /* ================= LOGIN ================= */
 let ROSTER=null,TEACHERS=null,rosterLoading=null;
-/* 반(class) 이름 -> 레벨 id(L0/L1/L2/L3) 매핑. 선생님이 '반레벨' 탭에 등록해두면, 학생이 로그인하거나
-   새로고침해서 다시 들어올 때 그 학생 반에 맞는 레벨 홈 화면으로 자동으로 맞춰줘요(매번 직접 탭을
-   눌러 바꿀 필요 없이). 매핑이 없는 반은 지금처럼 기본값(L1)이 그대로 유지돼요. */
 let CLASS_LEVELS={};
 function loadRosterCache(){try{return JSON.parse(store.get('ewl2_roster')||'{}')}catch(e){return {}}}
 function saveRosterCache(students,teachers,classLevels){try{store.set('ewl2_roster',JSON.stringify({students:students||[],teachers:teachers||[],classLevels:classLevels||{}}));}catch(e){}}
-/* 커리큘럼 컨텐츠(levels/pattern/paragraph/article/exam/story)도 로스터처럼 로컬에 캐시해둬요.
- * 예전엔 새로고침할 때마다 이 전체 컨텐츠를 서버에서 다 받아올 때까지 화면이 하얗게 비어있었는데
- * (보통 1초 정도 걸려요) — 이제 캐시가 있으면 그걸로 즉시 화면부터 그리고, 최신 내용은 뒤에서
- * 조용히 받아와서 반영해요(remergeContent가 원래도 화면을 억지로 다시 그리진 않아요). */
+/* 커리큘럼 컨텐츠(levels/pattern/paragraph/article/exam/story)도 로스터처럼 로컬에 캐시해둬요. */
 function loadContentCache(){try{return JSON.parse(store.get('ewl2_content')||'{}')}catch(e){return {}}}
 function saveContentCache(){
   try{
@@ -1515,17 +1345,12 @@ function fetchRoster(){
   })().catch(err=>{rosterLoading=null;throw err;});
   return rosterLoading;
 }
-/** 학생의 반(cls)에 등록된 레벨이 있으면 curLevel을 그 레벨로 맞춰줘요. 매핑이 없거나 존재하지 않는
- *  레벨 id면 아무것도 안 바꿔요(지금처럼 기본값 유지). */
+/* 학생의 반(cls)에 등록된 레벨이 있으면 curLevel을 그 레벨로 맞춰줘요. */
 function applyClassLevel(cls){
   const id=CLASS_LEVELS[String(cls||'').trim()];
   if(id&&LEVELS.some(l=>l.id===id))curLevel=id;
 }
-/* 로그인 자체(아이디/비밀번호 대조)는 지금처럼 로컬에서 명단(ROSTER)으로 처리하고, 그 직후에
-   "실시간 구독용" 파이어베이스 로그인을 한 번 더 시도해요. 서버(mintToken)가 아이디·비밀번호를
-   다시 한번 확인한 뒤 커스텀 토큰을 내려주면 그걸로 firebase에도 로그인돼요. 이 과정은 실패해도
-   (네트워크 문제 등) 이미 끝난 로컬 로그인에는 전혀 영향을 안 주고, 그냥 실시간 업데이트 없이
-   지금까지처럼(새로고침해야 최신 내용이 보이는 방식으로) 계속 쓸 수 있어요. */
+/* 로그인 자체(아이디/비밀번호 대조)는 지금처럼 로컬에서 명단(ROSTER)으로 처리하고, 그 직후에 "실시간 구독용" 파이어베이스 로그인을 한 번 더 시도해요. */
 async function signInFirebaseRealtime(id,password){
   try{
     const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'mintToken',id,password})});
@@ -1617,8 +1442,6 @@ function viewHome(){const _homeBody=w=>{
   const curLv=LEVELS.find(l=>l.id===curLevel);
   const curLvName=String(curLv&&curLv.name||'').trim();
   const storyOnly=curLvName==='초5';
-  // 중3은 학교 수행평가 대비 위주로 준비하는 학년이라, 홈 화면에도 "수행평가 대비"와 "Article Reading"
-  // 두 트랙만 보이면 돼요(Pattern Drill·Paragraph Writing·Re-Writing·Story Writing은 숨겨요).
   const examArticleOnly=curLvName==='중3';
   if(!storyOnly&&!examArticleOnly&&!TEACHER_PREVIEW){
     const {done,tot}=countReady(curLevel);const pct=tot?Math.round(done/tot*100):0;
@@ -1653,18 +1476,12 @@ function viewHome(){const _homeBody=w=>{
     c4.onclick=()=>viewExamMenu();
     tr.appendChild(c4);
   }
-  // Story Writing은 초5 전용 컨텐츠라, 다른 학년 홈 화면에는 아예 안 보여야 해요(예전엔 여기 있는 카드가
-  // storyOnly 여부와 상관없이 항상 추가돼서 모든 학년에 다 보였던 버그가 있었어요).
   if(storyOnly){
     const ic6='<div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5-4 4-3-3-6 6"/></svg></div>';
     const c6=el('button','track story',ic6+'<div class="tt">Story Writing</div><div class="td">그림을 보고 영어로 이야기 만들기 · 단어 카드 게임 · 발음 듣기</div><div class="tk">그림 이야기 골라 써보기</div>');
     c6.onclick=()=>viewStoryMenu();
     tr.appendChild(c6);
   }
-  // Re-Writing은 "이미 첨삭받은 내 글을 골라서 다시 쓰기"라는 학생 전용 동작이라, 선생님이 학생 대신
-  // 새로 쓸 수는 없어요(미리보기 모드에서는 건너뛰어요). 예전엔 이 카드가 examArticleOnly(중3)·
-  // storyOnly(초5) 분기 안에는 아예 없어서 그 학년 학생들은 Re-Writing 자체를 못 봤는데, 모든 학년에서
-  // 공통으로 필요한 기본 기능이라 학년/레벨과 상관없이 맨 아래에 항상 뜨도록 바꿨어요.
   if(!TEACHER_PREVIEW){
     const ic5='<div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></div>';
     const c5=el('button','track rewrite',ic5+'<div class="tt">Re-Writing</div><div class="td">첨삭받은 글을 고쳐진 내용대로 처음부터 전체 다시 써보기</div><div class="tk">첨삭 끝난 글 골라 다시 쓰기</div>');
@@ -1677,10 +1494,6 @@ function viewHome(){const _homeBody=w=>{
     fbLink.onclick=()=>viewMyFeedback();w.appendChild(fbLink);
   }
 };
-  // 선생님이 학생 화면을 미리보기(TEACHER_PREVIEW)할 때는 다른 선생님 화면들처럼 왼쪽에 메뉴
-  // 사이드바가 계속 붙어있도록 teacherMount로 감싸요(예전엔 학생 화면 그대로라 사이드바가 사라지고,
-  // 다른 학생을 보려면 꼭 "◀ 학생 목록"으로 완전히 뒤로 나가야 했어요). 실제 학생 로그인일 때는
-  // 지금처럼 사이드바 없는 학생 화면 그대로 나가요.
   if(TEACHER_PREVIEW){teacherMount(_homeBody);}else{setWide(false);mountView(_homeBody);}
 }
 
@@ -1704,19 +1517,10 @@ function viewPointMenu(){setWide(false);mountView(w=>{
         row.onclick=()=>viewTeacherContentSubmissions(p.title,matches,viewPointMenu);
         box.appendChild(row);return;
       }
-      // done을 그냥 지역변수로 캡처해서 onclick에 박아두면, 아래 reconcileDoneFromServer가
-      // 나중에(로컬 기록엔 없지만 서버엔 있는 제출을 찾아서) 화면 표시만 "완료"로 바꿔주고 이
-      // onclick은 그대로 review:false로 남아있는 문제가 있었어요 — 그래서 화면엔 체크·"제출한 글
-      // 보기·수정"이 떠 있는데 눌러보면 처음부터 다시 푸는 것처럼 보였던 거예요. state 객체로
-      // 감싸서 onclick이 클릭하는 "그 순간"의 최신 done 값을 읽도록 고쳤어요.
       const state={done:!!P[p.id]};
       const row=el('div','point'+(p.soon?' soon':'')+(state.done?' done':''));
       const dot=el('div','dot',state.done?'✓':'·');row.appendChild(dot);
       row.appendChild(el('div','pt',p.title));
-      // 이미 완료한 유닛은 눌러도 퀴즈·배열·영작을 처음부터 다시 푸는 게 아니라, 마지막으로 낸
-      // "조건 영작" 글을 그대로 불러와서 바로 수정할 수 있는 화면으로 들어가요(runDrill의 review
-      // 모드). chapterPoints·pointIndex는 그 화면에서 "◀ 이전 문제 / 다음 문제 ▶"로 같은 챕터의
-      // 다른 유닛으로 바로 넘나들 수 있게 넘겨주는 값이에요.
       const meta=p.soon?null:el('div','meta',state.done?'제출한 글 보기·수정':'퀴즈10·배열15·영작15');
       if(meta)row.appendChild(meta);
       const chapterPoints=c.points.filter(x=>!x.soon);
@@ -1736,15 +1540,9 @@ function viewParaMenu(){setWide(false);mountView(w=>{
   const list=(PARA[curLevel]||[]);
   if(!list.length)w.appendChild(el('div','hint','이 레벨의 주제는 준비 중이에요.'));
   const box=el('div','chapter');box.appendChild(el('div','ch-h','주제 (Topics)'));
-  // ⚠️ 예전엔 이 목록이 "제출했는지"를 아예 확인하지 않아서(다른 콘텐츠 종류들과 달리) 항상
-  // 안 한 것처럼(● 점만) 보였어요. 다른 화면들처럼 우선 이 기기에 저장된 진행 기록(loadProg)으로
-  // 빠르게 표시하고, 그 아래에서 서버에 실제로 저장된 제출물과 다시 한 번 대조해서(다른 기기·
-  // 브라우저에서 제출한 경우도 놓치지 않게) 필요하면 완료 표시를 갱신해요.
+  // ⚠️ 예전엔 이 목록이 "제출했는지"를 아예 확인하지 않아서(다른 콘텐츠 종류들과 달리) 항상 안 한 것처럼(● 점만) 보였어요.
   const P=loadProg();
   const rowsByTitle={};
-  // 주제만 보고는 Pattern Drill 몇 챕터와 같이 배운 문법인지 헷갈린다는 요청으로, 챕터 번호가
-  // 있으면(선생님이 직접 적었거나, mergePara에서 문법 태그로 자동으로 알아낸 값) 제목 앞에
-  // "[챕터 N]"으로 보여줘요.
   const chapPrefix=t=>(t.chap!=null&&String(t.chap).trim()!==''?('[챕터 '+t.chap+'] '):'');
   list.forEach(t=>{
     if(TEACHER_PREVIEW){
@@ -1874,14 +1672,7 @@ function viewStoryMenu(){setWide(false);mountView(w=>{
 
 /* ================= 첨삭 데이터 도우미 (문장별 코멘트) ================= */
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-/** 브레인스토밍·초안 쓰기 화면에서 모르는 단어를 바로 찾아볼 수 있게 해주는 사전 버튼이에요.
- *  예전엔 네이버 영어사전을 새 창으로 열어줬는데, 그 페이지에 딸린 "문장 통째로 번역하기" 기능을
- *  일부 학생들이 몰래 번역기처럼 써버리는 문제가 있었어요. 그래서 외부 창 대신, 사이트 안에서
- *  단어·숙어만 찾을 수 있는 작은 사전으로 바꿨어요 — 단어 수만 세는 방식으로는 "give up"같은
- *  정상 숙어까지 막히거나, 반대로 "I am so happy today"처럼 짧지만 학생이 지어낸 문장은 통과되는
- *  허점이 있어서, 서버(lookupWord)에서 AI가 "사전 표제어(단어·숙어)인지 vs 학생이 지어낸 문장인지"를
- *  직접 판단해서 후자면 거절해요(한국어 검색도 동일하게 판단해요). 여기선 통짜 문단 붙여넣기 같은
- *  극단적인 경우만 미리 걸러요. */
+/* 브레인스토밍·초안 쓰기 화면에서 모르는 단어를 바로 찾아볼 수 있게 해주는 사전 버튼이에요. */
 function buildWordLookupBody(body,opts){
   opts=opts||{};
   const wrap=el('div');
@@ -1903,11 +1694,6 @@ function buildWordLookupBody(body,opts){
       const data=await res.json();
       if(!data.ok)throw new Error(data.error||'조회 실패');
       const r=data.result||{};
-      // ⚠️ 한국어로 검색해도(예: "사과") 각 항목 제목에는 항상 영어 단어/숙어(wordEn)가 나오고, 그
-      // 아래 한국어 뜻(meaningKo)이 나와요 — 예전엔 wordEn 필드가 없어서 한국어로 검색하면 한국어
-      // 단어가 그대로 제목에 나오고, 정작 찾고 싶었던 영어 표현은 안 나오던 문제가 있었어요.
-      // 한국어 뜻 하나에 영어 단어가 여러 개 대응될 수 있어서(예: "타다" → ride/burn/board), 서버가
-      // entries 배열로 여러 개를 내려주면 그걸 전부 카드로 나열해요(옛 응답 형식이면 1개만 있어요).
       const entries=Array.isArray(r.entries)&&r.entries.length?r.entries:[r];
       resultBox.innerHTML=entries.map((e,i)=>
         '<div style="'+(i>0?'margin-top:14px;padding-top:14px;border-top:1px solid rgba(0,0,0,.08)':'')+'">'+
@@ -1923,9 +1709,6 @@ function buildWordLookupBody(body,opts){
   };
   btn.onclick=doLookup;
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();doLookup();}});
-  // ⚠️ 모달로 열릴 때(버튼을 눌러서 여는 경우)는 바로 타이핑할 수 있게 자동 포커스가 편하지만,
-  // 글쓰기 화면 왼쪽에 항상 떠 있는 패널로 쓸 때(opts.autoFocus===false) 화면이 뜨자마자 이 입력
-  // 칸으로 포커스를 뺏어가면 학생이 정작 쓰려던 글쓰기 칸에 커서가 안 가 있게 되니 그때는 끄고 써요.
   if(opts.autoFocus!==false)setTimeout(()=>input.focus(),50);
   return {input,doLookup};
 }
@@ -1934,9 +1717,6 @@ function makeDictBtn(){
   btn.onclick=()=>openGenericModal('단어 뜻 찾기',buildWordLookupBody);
   return btn;
 }
-/** 글쓰기 화면 왼쪽에 버튼 없이 기본으로 떠 있는 사전 패널이에요(Re-Writing 제외 — Re-Writing은
- *  이미 왼쪽이 첨삭 참고자료 자리라 따로 안 둬요). buildWordLookupBody와 같은 기능을 그대로 쓰되,
- *  모달이 아니라 카드 하나로 화면에 바로 그려요. */
 function buildDictPanel(){
   const panel=el('div');
   panel.style.cssText='background:#faf9fb;border:1px solid rgba(0,0,0,.08);border-radius:14px;padding:16px;margin-bottom:14px';
@@ -1944,12 +1724,7 @@ function buildDictPanel(){
   buildWordLookupBody(panel,{autoFocus:false});
   return panel;
 }
-/** 예전에 저장된 이미지가 'drive.google.com/uc?export=view&id=...' 형식이면, 구글이 최근 이 방식의
- *  외부 사이트 삽입(hotlink)을 자주 막아서 <img> 태그 안에서 깨진 이미지로 나와요. 화면에 그릴 때마다
- *  더 안정적인 썸네일 링크 형식으로 자동 변환해줘서, 예전에 올린 이미지를 다시 올릴 필요 없게 해요. */
-/* 그림 업로드 시 9방향 크롭(잘림) 위치를 고를 때 공통으로 쓰는 값이에요 — CSS object-position/background-position 값과 그대로 대응돼요.
-   (이제는 자유 위치 드래그 크롭 선택기(buildCropPicker)가 기본이지만, 옛 콘텐츠에 저장된 이 9방향 키워드 문자열도
-   CSS object-position 값으로 그대로 유효하기 때문에 별도 변환 없이 계속 잘 표시돼요.) */
+/* 그림 업로드 시 9방향 크롭(잘림) 위치를 고를 때 공통으로 쓰는 값이에요 — CSS object-position/background-position 값과 그대로 대응돼요. */
 const CROP_OPTS=['left top','center top','right top','left center','center center','right center','left bottom','center bottom','right bottom'];
 /** 저장된 crop 값(9방향 키워드 또는 "X% Y%" 형식)을 [x,y] 퍼센트 숫자로 변환해요. buildCropPicker의 마커 위치 계산에 써요. */
 function cropToPercent(crop){
@@ -1959,19 +1734,14 @@ function cropToPercent(crop){
   if(m)return [parseFloat(m[1]),parseFloat(m[2])];
   return [50,50];
 }
-/** 저장된 zoom 값(없으면 100)을 30~400 범위로 정리해서 배율(1.0 = 100%)로 바꿔줘요.
- *  학생 화면·크롭 미리보기 둘 다 이 배율만큼 이미지를 확대/축소해서 보여줘요. */
+/* 저장된 zoom 값(없으면 100)을 30~400 범위로 정리해서 배율(1.0 = 100%)로 바꿔줘요. */
 function zoomToScale(zoom){
   let z=Number(zoom);
   if(!z||isNaN(z))z=100;
   if(z<30)z=30; if(z>400)z=400;
   return z/100;
 }
-/** 그림을 어느 부분이 보이도록 자를지, 클릭·드래그로 자유롭게 고를 수 있는 크롭 선택기예요. 확대/축소(줌) 슬라이더도 같이 있어서,
- *  이미지가 칸보다 작거나 비율이 안 맞을 때도 원하는 만큼 키우거나 줄일 수 있고, 줄여서 남는 여백은 검은색으로 자동으로 채워져요.
- *  9방향 버튼과 달리 임의의 지점을 고를 수 있어서 원하는 부분이 잘리지 않게 세밀하게 맞출 수 있어요.
- *  pic: {crop, zoom} 속성을 가진 객체(직접 갱신돼요), getUrl: 현재 이미지 URL을 돌려주는 함수, size: 정사각형 미리보기 한 변(px),
- *  onChange: 크롭·줌 값이 바뀔 때마다 호출돼요(다시 렌더링·임시저장 등에 씀). */
+/* 그림을 어느 부분이 보이도록 자를지, 클릭·드래그로 자유롭게 고를 수 있는 크롭 선택기예요. */
 function buildCropPicker(pic,getUrl,size,onChange){
   const outer=el('div');outer.style.cssText='display:flex;flex-direction:column;gap:6px;width:'+size+'px;flex:none';
   const wrap=el('div');wrap.style.cssText='position:relative;width:'+size+'px;height:'+size+'px;border-radius:10px;overflow:hidden;background:#000;cursor:crosshair;touch-action:none;flex:none';
@@ -2019,11 +1789,7 @@ function fixDriveImageUrl(u){
   if(m)return 'https://drive.google.com/thumbnail?id='+m[1]+'&sz=w1600';
   return s;
 }
-/** 그림 자르기/줌 기능이 남긴, 그림 가장자리를 채운 순검정 여백(레터박스)을 찾아내요.
- *  픽셀을 직접 읽어야 해서 다른 서버 이미지는 브라우저 보안 정책(CORS) 때문에 못 읽을 수 있는데,
- *  그때는 조용히 null을 돌려줘서(원본 그림 그대로 보여주는 쪽으로) 화면이 깨지지 않게 해요.
- *  결과는 {left,right,top,bottom}(0~1 사이, 그 방향으로 잘라내야 하는 비율)이거나, 의미 있는
- *  검정 여백이 없으면 null이에요. url별로 결과를 캐시해서 같은 그림을 다시 계산하지 않아요. */
+/* 그림 자르기/줌 기능이 남긴, 그림 가장자리를 채운 순검정 여백(레터박스)을 찾아내요. */
 const __blackBorderCache=new Map();
 function detectBlackBorders(url){
   if(__blackBorderCache.has(url))return __blackBorderCache.get(url);
@@ -2061,8 +1827,7 @@ function detectBlackBorders(url){
   __blackBorderCache.set(url,p);
   return p;
 }
-/** 선생님이 컨텐츠 추가/수정 화면에서 올린 이미지들을(한 줄에 URL 하나씩) 화면에 세로로 쌓아 보여줘요.
- *  이미지가 없으면 null을 돌려줘서, 호출하는 쪽에서 그냥 appendChild를 건너뛰면 돼요. */
+/* 선생님이 컨텐츠 추가/수정 화면에서 올린 이미지들을(한 줄에 URL 하나씩) 화면에 세로로 쌓아 보여줘요. */
 function renderImages(imagesText){
   const urls=String(imagesText||'').split('\n').map(s=>s.trim()).filter(Boolean);
   if(!urls.length)return null;
@@ -2109,8 +1874,7 @@ function parseFeedback(raw){
   return{overall:String(raw),sentences:{}};
 }
 /* AI 첨삭은 문장별로 {errors:[{wrong,correct,note}], corrected} 형태라 선생님 첨삭(문자열)과 모양이 달라요. */
-/** 첨삭 종류를 글자 비교로 바로잡아요(서버의 fixErrType_와 같은 규칙) — 이미 저장된 예전 첨삭도 같은 기준으로 보여요.
- *  빨강(wrong)=틀려서 바꿈/지움, 파랑(missing)=원래 표현은 그대로 두고 단어만 새로 끼워 넣음, 보라(suggestion)=제안. */
+/* 첨삭 종류를 글자 비교로 바로잡아요(서버의 fixErrType_와 같은 규칙) — 이미 저장된 예전 첨삭도 같은 기준으로 보여요. */
 function fixErrType(type,wrong,correct){
   if(type==='suggestion')return 'suggestion';
   const tok=x=>String(x||'').toLowerCase().replace(/[^a-z0-9'\s-]/g,' ').split(/\s+/).filter(Boolean);
@@ -2132,17 +1896,11 @@ function parseAiFeedback(raw){
   }catch(e){}
   return{overall:'',sentences:{}};
 }
-/** Pattern Drill 제출물에 담긴 "문항별 결과"(개념퀴즈·단어배열·한글영작 — 맞은 것/틀린 것 전부)를 파싱해요.
- *  형식: [{type:'퀴즈'|'배열'|'영작', ko: 문제(한글/질문), a: 정답, user: 학생이 고른/쓴 답, correct: true|false}, ...]
- *  (예전 제출물은 correct 칸이 없을 수 있는데, 그건 옛날 버전이라 "틀린 문항"만 담겨있던 거라 correct는 항상 false로 봐요.) */
+/* Pattern Drill 제출물에 담긴 "문항별 결과"(개념퀴즈·단어배열·한글영작 — 맞은 것/틀린 것 전부)를 파싱해요. */
 function parseWrongReport(raw){
   if(!raw)return[];
   try{const arr=JSON.parse(raw);return Array.isArray(arr)?arr:[];}catch(e){return[];}
 }
-/** Re-Writing 비교 화면("처음 쓴 글 · 지적된 부분")에서, 원본 글에 저장된 첨삭/문항 결과가
- *  하나도 없을 때 그냥 빈 화면처럼 보이지 않도록 — 선생님 첨삭(feedback)·AI 첨삭(aiFeedback류)·
- *  문법드릴 문항별 결과(wrongReport) 중 하나라도 있는지 확인해요. 셋 다 없으면(예: 원본에
- *  첨삭을 아직 한 번도 저장한 적이 없으면) 안내 문구를 보여줘요. */
 function hasAnyOriginalFeedback(sub){
   if(!sub)return false;
   const fb=parseFeedback(sub.feedback),aifb=parseAiFeedback(sub.aiFeedback),aifbGpt=parseAiFeedback(sub.aiFeedbackGpt);
@@ -2151,8 +1909,7 @@ function hasAnyOriginalFeedback(sub){
   const hasWrongReport=!!(sub.wrongReport&&parseWrongReport(sub.wrongReport).length);
   return hasSentenceMarks||hasOverall||hasWrongReport;
 }
-/** 문법 드릴의 문항별 결과(맞은 것·틀린 것 전부)를 학생·선생님 화면에 똑같이 보여주는 카드 — 문항 종류(퀴즈/배열/영작),
- *  문제, 학생이 쓴 답, 정답을 나란히 보여줘요. 틀린 문항은 학생 답에 빨간 취소선이 붙고, 맞은 문항은 ✅로 표시돼요. */
+/* 문법 드릴의 문항별 결과(맞은 것·틀린 것 전부)를 학생·선생님 화면에 똑같이 보여주는 카드 — 문항 종류(퀴즈/배열/영작), 문제, 학생이 쓴 답, 정답을 나란히 보여줘요. */
 function renderDrillWrongReport(itemArr){
   if(!itemArr||!itemArr.length)return '';
   const correctCount=itemArr.filter(w=>w.correct).length;
@@ -2169,11 +1926,7 @@ function renderDrillWrongReport(itemArr){
   }).join('');
   return '<div style="margin-top:8px"><div class="fl" style="margin-bottom:4px">문항별 결과 (맞음 '+correctCount+' / 전체 '+itemArr.length+')</div>'+rows+'</div>';
 }
-/** 제출 화면(Re-Writing·수행평가는 제외)에 붙는 "소리 내어 읽고 녹음하기" 위젯을 만들어요.
- *  마이크로 녹음 → 바로 들어보기 → (원하면) 다시 녹음할 수 있고, 녹음하지 않아도 제출은 그대로 돼요.
- *  녹음 화면을 여러 번 재진입(예: 이전/다음으로 왔다갔다)해도 녹음해둔 내용이 사라지지 않도록,
- *  이 위젯은 화면을 만들 때 딱 한 번만 만들어서 재사용해야 해요(각 제출 화면 코드에서 그렇게 쓰고 있어요).
- *  getAudio()는 제출 시 호출해서 {base64, mime}(녹음 없으면 null)을 꺼내 써요. */
+/* 제출 화면(Re-Writing·수행평가는 제외)에 붙는 "소리 내어 읽고 녹음하기" 위젯을 만들어요. */
 function createRecorderWidget(){
   const wrap=el('div');wrap.style.cssText='margin:14px 0;padding:14px;background:#f6f7fb;border-radius:12px';
   wrap.appendChild(el('div','fl','🎤 소리 내어 읽고 녹음하기 (선택)'));
@@ -2235,8 +1988,6 @@ function createRecorderWidget(){
 
   return {el:wrap,getAudio};
 }
-/** 제출물에 학생이 소리 내어 읽고 녹음한 파일(audioUrl)이 있으면, 바로 들어볼 수 있는 작은 재생 박스를
- *  만들어 돌려줘요(없으면 null). 학생 본인의 "내 제출 내역"과 선생님의 제출물 상세 화면 양쪽에서 같이 써요. */
 function renderAudioPlayback(s){
   if(!s.audioUrl)return null;
   const wrap=el('div');wrap.style.cssText='margin-top:10px;padding:10px 12px;background:#f6f7fb;border-radius:10px';
@@ -2246,24 +1997,14 @@ function renderAudioPlayback(s){
   wrap.appendChild(link);
   return wrap;
 }
-/** printSubmissionReport / printStudentRewriteReport 두 리포트가 함께 쓰는 기본 스타일이에요.
- *  사이트 본문에서 쓰는 색감(주황 accent, 보라 violet, 민트 blue, 초록 green)을 그대로 가져와서
- *  인쇄해도(PDF로 저장해도) 사이트와 같은 느낌이 나는 카드형 리포트로 보이게 해요. */
-// 리포트는 window.open으로 완전히 새 문서를 여는 거라, 사이트 본문 폰트를 그대로 이어받지 못하고
-// 브라우저 기본 글꼴로 떨어져 밋밋해 보였어요. Gmarket Sans(두껍고 장난스러움) → Pretendard(가로폭이
-// 너무 넓어 보임) 순으로 시도했다가, 지금은 실제 사무 문서·보고서에서 가장 흔히 쓰이는, 자간이
-// 좁고 단정한 맑은 고딕(Windows)/애플 산돌고딕(Mac) 계열을 우선 쓰도록 바꿨어요 — 별도로 내려받지
-// 않아도 대부분의 PC에 이미 깔려있어서 더 빠르고, 폭도 좁아서 보고서 느낌에 잘 어울려요. 혹시 그
-// 글꼴이 없는 기기(오래된 기기 등)를 위한 안전망으로만 구글 폰트 Noto Sans KR을 같이 불러와요.
+/* printSubmissionReport / printStudentRewriteReport 두 리포트가 함께 쓰는 기본 스타일이에요. */
+// 리포트는 window.open으로 완전히 새 문서를 여는 거라, 사이트 본문 폰트를 그대로 이어받지 못하고 브라우저 기본 글꼴로 떨어져 밋밋해 보였어요.
 const REPORT_FONT_LINKS=
   '<link rel="preconnect" href="https://fonts.googleapis.com">'+
   '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'+
   '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">';
 const REPORT_FONT_FAMILY="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,sans-serif";
-// 학원별로 리포트 왼쪽 위에 로고를 넣고 싶으면, 아래에 '학원 이름': '로고 이미지 URL' 형태로 한 줄씩
-// 추가해주세요. 학원 이름은 학생 계정에 등록된 academy 값(교사 화면 상단에 보이는 이름)과 정확히
-// 똑같아야 하고, 이미지 URL은 인터넷 어디서든 접근 가능한 링크(예: 학원 홈페이지에 올린 로고 이미지
-// 주소)여야 해요. 등록 안 한 학원은 로고 없이 지금처럼 나와요.
+// 학원별로 리포트 왼쪽 위에 로고를 넣고 싶으면, 아래에 '학원 이름': '로고 이미지 URL' 형태로 한 줄씩 추가해주세요.
 const ACADEMY_LOGOS={
   // 예시: '이베스트 어학원': 'https://example.com/logo.png',
 };
@@ -2277,12 +2018,8 @@ const REPORT_BASE_CSS=
   "background:#EDEDF1;padding:32px 18px;line-height:1.65;"+
   "-webkit-print-color-adjust:exact;print-color-adjust:exact}"+
   '.page{max-width:840px;margin:6px auto}'+
-  // 학습지/시험지에서 자주 보이는 "이중 테두리 카드 + 테두리 친 제목 박스" 느낌으로 꾸몄어요
-  // (바깥은 은은한 민트색 테두리, 안쪽은 진한 남색 테두리, 제목은 가운데 정렬된 테두리 박스 안에).
+  // 학습지/시험지에서 자주 보이는 "이중 테두리 카드 + 테두리 친 제목 박스" 느낌으로 꾸몄어요 (바깥은 은은한 민트색 테두리, 안쪽은 진한 남색 테두리, 제목은 가운데 정렬된 테두리 박스 안에).
   '.sheet{background:#fff;border-radius:22px;border:3px solid #46508C;box-shadow:0 0 0 5px #DCEFE9;overflow:hidden}'+
-  // 겉(카드 전체)만 둥글게 두고, 안쪽 요소들(배너·박스·표)은 전부 각지게(border-radius:0) 정리했어요 —
-  // 원 안에 번호가 들어간 뱃지만 예외로 동그란 채로 남겨뒀어요(교재의 ①②③ 번호 스타일이라서).
-  // 색도 그라데이션 없이 전부 단색으로 통일했어요.
   '.hero{background:#46508C;padding:16px 22px;color:#fff;display:flex;align-items:center;gap:14px}'+
   '.hero .logo-box{background:#fff;border-radius:0;padding:6px;flex:0 0 auto;width:54px;height:54px;display:flex;align-items:center;justify-content:center}'+
   '.hero .logo-box img{max-width:100%;max-height:100%;object-fit:contain;display:block}'+
@@ -2324,8 +2061,6 @@ const REPORT_BASE_CSS=
   '.proccard{background:#FAFAFC;border:1px solid #E2E2E8;border-radius:0;padding:8px 10px;margin-bottom:6px;font-size:12.5px;break-inside:avoid;page-break-inside:avoid}'+
   '.proccard .pk{font-weight:800;color:#2B2733;margin-bottom:2px}'+
   '.proccard .pv{color:#4A4552;white-space:pre-line}'+
-  // "틀린 글 / 고친 글"을 창(window)처럼 나란히 보여주는 비교 레이아웃 — 브라우저 창/코드 에디터 같은
-  // 느낌의 타이틀바(점 3개)를 얹어서, 리포트가 문서처럼 정돈돼 보이면서도 원본↔수정본 대비가 한눈에 들어와요.
   '.compare{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px}'+
   '@media (max-width:640px){.compare{grid-template-columns:1fr}}'+
   '.win{border:1px solid #E2E2E8;border-radius:0;overflow:hidden;background:#fff;display:flex;flex-direction:column;break-inside:avoid;page-break-inside:avoid}'+
@@ -2339,8 +2074,6 @@ const REPORT_BASE_CSS=
   '.noprint{margin-top:26px;text-align:center;padding-bottom:6px}'+
   '.noprint button{padding:11px 24px;font-size:14px;font-weight:800;border-radius:0;border:none;'+
   'background:#2B2733;color:#fff;cursor:pointer}'+
-  // 성적표 스타일 섹션(Title/Class Level/Writing Level 표 + 평가영역 그래프 + 총점 박스) — 참고한
-  // 예전 리포트(PDF)의 보라색 대신, 이 사이트의 기존 남색/무채색 톤에 맞춰서 새로 꾸몄어요.
   '.rubric-sec{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;margin-top:6px}'+
   '@media (max-width:640px){.rubric-sec{grid-template-columns:1fr}}'+
   '.rubric-table{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #E2E2E8}'+
@@ -2363,25 +2096,12 @@ const REPORT_BASE_CSS=
   '.rubric-donut-wrap .rd-num{font-size:20px;font-weight:900;color:#2B2733}'+
   '.rb-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}'+
   '.rd-legend{margin-top:4px;display:flex;gap:10px;font-size:10.5px;color:#8D8298;font-weight:700}'+
-  // 인쇄/PDF에서는 "처음 쓴 글"·"고쳐 쓴 글" 두 창을 화면처럼 나란히(그리드 2열) 두면, 왼쪽/오른쪽
-  // 내용 길이가 서로 달라서 페이지가 넘어갈 때 그리드가 두 열의 높이를 억지로 맞추려다 상자 테두리가
-  // 중간에 잘리고 다음 페이지에 빈 여백이 남는 문제가 있었어요. 그래서 인쇄할 때만 한 줄씩(1열) 세로로
-  // 쌓이게 바꾸고, 각 상자(.win/.overall/성적표 박스들)에는 break-inside:avoid를 줘서 박스 하나가
-  // 페이지 중간에서 잘리지 않고 다음 페이지로 통째로 넘어가게 했어요.
   '@media print{body{background:#fff;padding:0}.page{max-width:100%}.sheet{box-shadow:none;border-radius:0}.noprint{display:none}'+
   '.compare{grid-template-columns:1fr;gap:12px}.compare .win{margin-bottom:2px}'+
   '.rubric-sec{grid-template-columns:1fr;gap:12px}'+
-  // display:flex + overflow:hidden인 요소는 크로미움 인쇄 엔진이 break-inside:avoid를 잘 지키지 않는
-  // 경우가 있어서(알려진 버그), 인쇄할 때만 .win을 block/overflow:visible로 바꿔서 확실히 안 잘리게 했어요.
   '.win{display:block;overflow:visible}'+
   'h2.sec{break-after:avoid;page-break-after:avoid}}';
-/** 제출물 하나를 학부모님께 보내기 좋은 리포트 형태(새 탭 → 인쇄/PDF 저장)로 열어줘요.
- *  학생이 쓴 글 + 선생님 첨삭(있으면 AI 첨삭도 함께)을 깔끔하게 정리해서 보여주고,
- *  버튼을 누르면 브라우저 인쇄창이 뜨는데, 거기서 "PDF로 저장"을 고르면 파일로도 받을 수 있어요. */
-/** 제출물 하나(s)의 텍스트를 문장별로 나눠서, 그 문장에 달린 AI/선생님 첨삭(errors[]+corrected, 문장별
- *  코멘트)이 있으면 "틀린 부분 → 고친 부분"까지 문장 바로 아래에 함께 그려요. 첨삭이 하나도 없는 문장은
- *  그냥 문장만 보여요. printSubmissionReport에서 "애가 뭘 틀렸는지 안 보인다"는 문제를 고치기 위해,
- *  기존엔 총평(overall)만 보여주던 걸 printStudentRewriteReport처럼 문장 단위로도 보여주게 했어요. */
+/* 제출물 하나를 학부모님께 보내기 좋은 리포트 형태(새 탭 → 인쇄/PDF 저장)로 열어줘요. */
 function annotatedSentencesHtml(s){
   const fb=parseFeedback(s.feedback);
   const aifb=parseAiFeedback(s.aiFeedback);
@@ -2399,18 +2119,8 @@ function annotatedSentencesHtml(s){
     return html;
   }).join('');
 }
-/* 평가 영역(과제완성/형식)마다 고정된 색을 하나씩 줘서 — 등급이 같아도(예: 둘 다 B) 그래프가 한 가지
- * 색으로만 보이지 않게 해요. 처음엔 보라·청록을 썼는데, 종합 점수 박스(초록~파랑 계열)·hero 배너(남색)까지
- * 합쳐지면 온통 파랑·초록·보라 계열(cool tone)로만 보인다는 의견이 있어서, 그것과 뚜렷이 대비되는
- * 따뜻한 색(노랑·로즈핑크)으로 바꿨어요 — 그라데이션은 여전히 안 쓰고 전부 단색이에요. */
+/* 평가 영역(과제완성/형식)마다 고정된 색을 하나씩 줘서 — 등급이 같아도(예: 둘 다 B) 그래프가 한 가지 색으로만 보이지 않게 해요. */
 const RUBRIC_AREA_COLORS={task:'#FFDD3C',format:'#E85D75'};
-/** 점수 정보가 있는 제출물이면(rb!=null — 선생님이 직접 입력했거나 autoComputeRubric으로 자동
- *  계산됐거나), 예전에 쓰던 성적표 형태(Title/Class Level/Writing Level/이름 표 + 평가영역 막대그래프 +
- *  수행 완성도 도넛그래프 + 총점 박스)를 그대로 흉내내서 그려줘요. 점수 자체가 없는 제출물만 이 섹션이
- *  안 나와요(기존 리포트 그대로). 차트는 외부 라이브러리 없이 CSS 막대 + SVG 원(stroke-dasharray)만으로
- *  그려서 인쇄/PDF에도 그대로 나와요. 막대는 평가 영역마다 고정된 색(노랑·로즈핑크)을 쓰고, 도넛은 그 두
- *  영역의 점수를 그대로 이어붙인 두 색 링(+ 못 채운 나머지는 회색)으로 그려서 한 가지 색으로 밋밋해
- *  보이지 않게 했어요. 종합 점수 박스만 등급(A~F)에 따라 초록~빨강으로 따로 색이 바뀌어요. */
 function rubricSectionHtml(rb,title,studentName){
   if(!rb)return '';
   const taskPct=Math.round((rb.taskScore||0)/10*100);
@@ -2418,8 +2128,6 @@ function rubricSectionHtml(rb,title,studentName){
   const totalPct=rb.totalPercent!=null?rb.totalPercent:Math.round(((rb.taskScore||0)+(rb.formatScore||0))/20*100);
   const totalColor=rubricTotalGradeColor(rb.totalGrade);
   const taskColor=RUBRIC_AREA_COLORS.task,fmtColor=RUBRIC_AREA_COLORS.format;
-  // 도넛을 "과제완성 점수(보라) + 형식 점수(청록) + 남은 부분(회색)" 세 구간을 이어붙인 링으로 그려요
-  // (20점 만점 기준 — 예: 10+8이면 절반은 보라, 40%는 청록, 나머지 10%는 회색).
   const r=30,circ=2*Math.PI*r;
   const taskFrac=Math.max(0,Math.min(1,(rb.taskScore||0)/20)),fmtFrac=Math.max(0,Math.min(1,(rb.formatScore||0)/20));
   const taskLen=circ*taskFrac,fmtLen=circ*fmtFrac;
@@ -2459,9 +2167,6 @@ function rubricSectionHtml(rb,title,studentName){
       '</div>'+
     '</div>';
 }
-/* ================= Writing Report (초등/중등 양식) =================
-   학원·반마다 "초등 양식"/"중등 양식"을 골라 쓰고, 학원별 로고도 올려서 쓰는 한 장짜리 학부모용 리포트예요.
-   설정(로고·반별 양식)은 서버(ewl_report_config)에 학원별로 저장돼요 — 🧾 리포트 설정 화면에서 바꿔요. */
 let REPORT_CFG=null,reportCfgLoading=null;
 function fetchReportConfig(force){
   if(REPORT_CFG&&!force)return Promise.resolve(REPORT_CFG);
@@ -2524,9 +2229,7 @@ function writingReportSentences_(sub){
   });
   return out;
 }
-/** "완성된 글" — 학생이 쓴 원본 글에 AI 첨삭(문장별 corrected, 없으면 틀린 표현→고친 표현)을 모두 반영해서,
- *  글 전체가 고쳐진 최종본으로 만들어요. 학생이 직접 다시 쓴 글(Re-Writing)은 틀린 곳이 남아 있을 수 있어서 쓰지 않아요.
- *  문단·줄바꿈은 원문 그대로 두고 문장 자리만 바꿔 끼워요. 첨삭이 하나도 없으면 빈 문자열을 돌려줘요. */
+/* "완성된 글" — 학생이 쓴 원본 글에 AI 첨삭(문장별 corrected, 없으면 틀린 표현→고친 표현)을 모두 반영해서, 글 전체가 고쳐진 최종본으로 만들어요. */
 function writingReportFinal_(sub){
   if(!sub||!sub.text)return '';
   const text=String(sub.text);
@@ -2831,9 +2534,7 @@ async function printWritingReport(s,studentName,studentId,academyName,siblings,f
 }
 /* ===== 기간별 리포트 묶음 — 정한 기간에 낸 글마다 Writing Report를 만들어서, 학생별로 쭉 이어 한 번에 인쇄·PDF 저장해요(매달 학부모님께 보낼 때 쓰세요) ===== */
 /** 리포트 묶음이 인쇄하면 몇 쪽이 될지 미리 재요. 같은 쪽 나누기 엔진을 쓰는 '단 나누기(columns)'로 A4 한 쪽 크기를 흉내 내서 세요. */
-/** 리포트 문서(d)에 쓰인 글꼴이 "실제 글자 모양"까지 다 받아질 때까지 기다려요.
- *  구글 폰트(Noto Sans KR)는 글자 범위별로 잘게 나뉘어 있어서, 글자를 그리기 전에는 아직 안 받아진 상태예요.
- *  그 상태로 쪽수를 재거나 인쇄하면 임시 글꼴로 계산돼서 줄 수가 달라지고, 빈 면이 빠지거나 더 들어갔어요. */
+/* 리포트 문서(d)에 쓰인 글꼴이 "실제 글자 모양"까지 다 받아질 때까지 기다려요. */
 async function wrWaitFonts_(d){
   const T=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(r,ms))]);
   try{
@@ -2845,10 +2546,7 @@ async function wrWaitFonts_(d){
     if(d.fonts.ready)await T(d.fonts.ready,10000);
   }catch(_){}
 }
-/** 블록(리포트 하나, 또는 학생 한 명 분량)마다 인쇄하면 몇 쪽이 되는지 재요. blocks: HTML 문자열 배열 → 쪽수 배열.
- *  예전엔 블록마다 새 iframe을 만들고 글꼴을 매번 다시 받았는데, 인터넷이 느리면 글꼴이 덜 받아진 채로(임시 글꼴로) 재서
- *  실제 인쇄와 쪽수가 달라졌어요(빈 면이 엉뚱하게 들어가거나 빠짐). 이제 iframe 하나에 모든 내용을 한꺼번에 넣고 글꼴을
- *  끝까지 받은 다음, 같은 화면에서 블록을 하나씩 바꿔 넣으며 재요. */
+/* 블록(리포트 하나, 또는 학생 한 명 분량)마다 인쇄하면 몇 쪽이 되는지 재요. */
 async function wrMeasurePages_(css,blocks,stage){
   const wMm=210,hMm=297; // 두 양식 모두 용지 여백을 @page가 아니라 .wr-page 안쪽 여백(padding)으로 넣어서, 인쇄 창의 '여백' 설정과 상관없이 같은 쪽수가 나와요.
   const px=mm=>mm/25.4*96;
@@ -2950,8 +2648,6 @@ function wrCoverMidPart_(ym,list){
     '<div class="ft"><span class="mono">'+escH(String(c.academy||''))+(c.academy?' · ':'')+'WRITING LAB</span><span class="mono">'+y+'. '+String(m).padStart(2,'0')+'<b>MIDDLE SCHOOL</b></span></div>'+
     '</div></div></div>';
 }
-/** 월별 표지 한 장(달을 골라 뽑을 때만). ym: "2026-10", list: 그 학생의 리포트 내용들(ctx). 로고는 그 학생 학원 것이 자동으로 들어가고,
- *  아래 "이번 달에 담긴 글"에 그 달 리포트 목록이 들어가요. */
 function wrCoverPart_(ym,list){
   const c=list[0];
   const y=ym.slice(0,4),m=+ym.slice(5,7);
@@ -3176,8 +2872,7 @@ async function saveReportConfigRemote_(academy,fields){
   const data=await res.json();if(!data||data.ok===false)throw new Error((data&&data.error)||'실패');
   return fetchReportConfig(true);
 }
-/** 🧾 리포트 설정 — 첫 화면은 학원 목록(전체 관리자는 모든 학원, 학원 관리자는 자기 학원)이고, 학원마다 로고를
- *  바로 등록할 수 있어요. "반 양식 설정"을 누르면 그 학원의 반별 초등/중등 양식을 정하는 화면으로 들어가요. */
+/* 🧾 리포트 설정 — 첫 화면은 학원 목록(전체 관리자는 모든 학원, 학원 관리자는 자기 학원)이고, 학원마다 로고를 바로 등록할 수 있어요. */
 function viewReportSettings(focus){teacherMount(w=>{
   const detail=(typeof focus==='string');
   const bk=el('button','backbtn',detail?'◀ 학원 목록':'◀ 선생님 홈');
@@ -3293,8 +2988,6 @@ function printSubmissionReport(s,studentName,studentId,academyName,siblings){
   const aifb=parseAiFeedback(s.aiFeedback);
   const aifbGpt=parseAiFeedback(s.aiFeedbackGpt);
   const overallHtml=[aifb.overall,aifbGpt.overall,fb.overall].filter(Boolean).map(t=>'<div class="overall">'+escH(t).replace(/\n/g,'<br>')+'</div>').join('');
-  // Re-Writing 제출물이면, 이 글 자체엔 대개 첨삭(틀린 부분)이 안 남아있으니 — 같은 제목(point/chapter)의
-  // 가장 최근 원본 제출물을 siblings에서 찾아서 "처음 쓴 글과 지적된 부분"을 위에 함께 보여줘요.
   let original=null;
   if(submissionTypeLabel(s)==='Re-Writing'&&siblings&&siblings.length){
     const key=s.point||s.chapter||'';
@@ -3361,16 +3054,11 @@ function printSubmissionReport(s,studentName,studentId,academyName,siblings){
   if(!win){alert('팝업이 차단되어 있어요. 브라우저 팝업 차단을 해제한 뒤 다시 시도해주세요.');return;}
   win.document.open();win.document.write(html);win.document.close();
 }
-/** 문장별 첨삭 항목(errors[]+corrected)을 리포트용 HTML(li 목록)로 그려요 — printSubmissionReport/
- *  printStudentRewriteReport 둘 다에서 "틀린 부분 → 고친 부분" 목록을 똑같은 모양으로 보여줄 때 써요. */
 /** 고친 표현이 "A / B", "A 또는 B", "A (또는 B)"처럼 여러 개로 오면 낱개로 나눠요 — 이 중 하나만 써도 고친 걸로 쳐요. */
 function splitAltCorrects(str){
   return String(str||'').replace(/\(\s*(?:또는|or)\s+([^)]+)\)/gi,' / $1').split(/\s*\/\s*|\s+또는\s+/).map(x=>x.trim()).filter(Boolean);
 }
-/** 틀린 표현(wrong) → 고친 표현(correct)을 "단어 단위로" 비교해서, 실제로 바뀐 단어에만 색을 입혀요.
- *  (예: "The boy is ache → The boy is in pain" 에서 The boy is 는 그대로 두고 ache만 빨간 취소선, in pain만 빨강.)
- *  빨강(wrong)=바뀐/지워진 단어 취소선 + 새 단어 빨강, 파랑(missing)=새로 더한 단어만 파랑, 보라(suggestion)=새 단어 보라.
- *  고친 표현이 비어 있으면(지우기만) 빨간 취소선만 그어요. "A / B"처럼 대안이 여러 개면 각각 비교해요. */
+/* 틀린 표현(wrong) → 고친 표현(correct)을 "단어 단위로" 비교해서, 실제로 바뀐 단어에만 색을 입혀요. */
 function diffPairHtml_(e,opts){
   const collapse=!!(opts&&opts.collapse);
   const type=e.type||'wrong';
@@ -3420,8 +3108,6 @@ function diffPairHtml_(e,opts){
   const wHtml=join(wt.map((t,i)=>{const kept=keptWrong.has(i);return {k:kept,h:(type==='wrong'&&!kept)?'<span style="'+strike+'">'+escH(t)+'</span>':escH(t)};}));
   return {wrongHtml:wHtml,correctHtml:cHtml,hasCorrect:true};
 }
-/** 오류 종류(type)에 따라 색을 다르게 보여줘요 — "wrong"(명백히 틀림)은 빨간 줄+초록 고침,
- *  "missing"(빠진 표현 삽입)은 파란색, "suggestion"(더 나은 표현 제안)은 보라색이에요. */
 function errorPairHtml_(e){
   const type=e.type||'wrong';
   const d=diffPairHtml_(e);
@@ -3432,15 +3118,10 @@ function sentenceErrorListHtml(aiEntry){
   if(!aiEntry||typeof aiEntry!=='object')return '';
   const errors=Array.isArray(aiEntry.errors)?aiEntry.errors:[];
   if(!errors.length)return '';
-  // "틀린 부분 → 고친 부분"과 그 이유(note)를 한 줄에 이어 쓰면 이유가 길 때 줄바꿈이 뒤섞여 지저분해
-  // 보여서, 이유는 항상 그 아래 별도 줄로 떨어지게 나눴어요.
+  // "틀린 부분 → 고친 부분"과 그 이유(note)를 한 줄에 이어 쓰면 이유가 길 때 줄바꿈이 뒤섞여 지저분해 보여서, 이유는 항상 그 아래 별도 줄로 떨어지게 나눴어요.
   return '<ul class="err-list">'+errors.map(e=>'<li><div class="err-pair">'+errorPairHtml_(e)+'</div>'+(e.note?('<div class="note">'+escH(e.note)+'</div>'):'')+'</li>').join('')+'</ul>'+
     (aiEntry.corrected?('<div class="corrected-full">'+escH(aiEntry.corrected)+'</div>'):'');
 }
-/** 수행평가에 마인드맵·문법 연습 단계가 있었으면(원본 제출물에 mindmapNotes/grammarPractice로 저장돼요),
- *  "고쳐 쓴 최종 글" 옆에 그 과정도 함께 보여줘요 — 최종 글만 덜렁 있는 게 아니라, 학생이 글을 쓰기까지
- *  중간에 어떤 생각을 정리했고 어떤 문법 문제를 연습해봤는지도 리포트 한 장에서 알 수 있게요.
- *  둘 다 없으면(예전 방식 수행평가이거나, 다 비워둔 채로 제출했으면) 아무것도 안 보여요. */
 function processSectionHtml(orig){
   if(!orig)return '';
   let mmHtml='';
@@ -3472,10 +3153,6 @@ function processSectionHtml(orig){
   }catch(e){}
   return mmHtml+tbHtml+grammarPracticeHtml(orig);
 }
-/** "오늘의 문법 연습"에서 학생이 적은 "나의 문장"들과, 선생님이 "🤖 문법 연습 AI 검토"를 눌러 만든
- *  검토 결과(orig.grammarFeedback — 문법명별 grammarOk/sentenceOk/corrected/note)가 있으면 문장 바로
- *  아래에 함께 보여줘요. 아직 검토를 안 했으면(orig.grammarFeedback 없음) 문장만 보여줘요.
- *  개별/종합 인쇄 리포트(processSectionHtml)와 선생님 상세 화면의 검토 버튼 둘 다에서 재사용해요. */
 function grammarPracticeHtml(orig){
   if(!orig)return '';
   try{
@@ -3496,7 +3173,6 @@ function grammarPracticeHtml(orig){
             (good?'✅ AI 검토: 문법을 잘 활용했어요.':'🤖 AI 검토: '+escH(f.note||'')+(f.corrected?'<br>→ '+escH(f.corrected):''))+
             '</div>';
           // 문법만 보는 게 아니라, 이 글 전체 내용·주제에 잘 어울리는 문장인지도 AI가 같이 봐준 결과예요.
-          // (문법 검토는 통과했어도 내용이 안 어울리면 이 박스는 따로 뜰 수 있어요.)
           if(f.contentOk===false){
             fbHtml+='<div style="margin-top:4px;padding:6px 8px;border-radius:6px;font-size:12.5px;background:#eef0ff;color:#4338ca">'+
               '💡 이 글 내용과의 어울림: '+escH(f.contentNote||'이 글의 주제·흐름에는 살짝 안 어울려요.')+
@@ -3509,28 +3185,16 @@ function grammarPracticeHtml(orig){
       '</div>';
   }catch(e){ return ''; }
 }
-/** 선생님이 학생 한 명을 미리보기(TEACHER_PREVIEW) 하는 화면에서 누르는 종합 리포트예요. 그 학생이 지금까지
- *  제출한 모든 글 중에서 "첨삭을 받고, 그걸 반영해 Re-Writing까지 끝낸" 것만 골라서, 과제마다
- *  (1) 처음 쓴 글을 문장별로 보여주고 그 자리에 "틀린 부분 → 고친 부분"·문장별 코멘트·종합 첨삭을 함께,
- *  (2) 그 아래에 고쳐 쓴 최종 글을 나란히 보여주는 방식으로 정리해요. 기존 printSubmissionReport(제출물
- *  하나만 인쇄)보다 훨씬 자세한, "이 학생이 그동안 어디서 틀렸고 어떻게 고쳐왔는지" 한눈에 보는 리포트예요.
- *  같은 제목(point)으로 여러 번 냈으면 원본은 가장 최근 것, Re-Writing도 가장 최근(최종) 것을 짝지어요. */
-/* 100점 만점 점수를 등급(A~D)으로 바꿔요 — 사이트 다른 곳(조건영작·기사·이야기 등 자동 채점)에서 쓰는
- * 것과 똑같은 기준(90/80/70점 구간)이라, 개별 과제 등급과 평균 등급이 서로 다른 잣대로 안 보여요. */
+/* 선생님이 학생 한 명을 미리보기(TEACHER_PREVIEW) 하는 화면에서 누르는 종합 리포트예요. */
 function scoreToGrade(score){
   return score>=90?'A':score>=80?'B':score>=70?'C':'D';
 }
-/* 성적표 스타일 리포트(Title/Class Level/Writing Level + 평가영역 그래프)용 계산 함수들 — 서버(Code_full_v2.gs)의
- * rubricGradeToScore/rubricPercentToGrade와 같은 기준을 그대로 써요(선생님이 등급을 고를 때 미리보기로,
- * 그리고 리포트를 인쇄할 때 다시 한 번 이 값들로 화면을 그려요). */
 function rubricGradeToScore(g){
   const map={A:10,B:8,C:6,D:4,E:2};
   return map[String(g||'').trim().toUpperCase()]||0;
 }
 function rubricPercentToGrade(pct){
   // (완화) 예전 기준(95/90/85/80/75/70/65/60)이 너무 짜다는 의견을 반영해서 구간을 전체적으로 낮췄어요.
-  // 서버(Code_full_v2.gs)의 같은 함수도 반드시 같은 기준으로 함께 고쳐야 해요(안 그러면 선생님이 직접
-  // 등급을 골라 저장하는 경우와 자동 계산이 서로 다른 총점 등급을 보여주게 돼요).
   if(pct>=90)return'A+';if(pct>=80)return'A';
   if(pct>=70)return'B+';if(pct>=60)return'B';
   if(pct>=50)return'C+';if(pct>=40)return'C';
@@ -3551,8 +3215,6 @@ function parseRubricEval(raw){
   if(!raw)return null;
   try{const o=JSON.parse(raw);return (o&&(o.taskGrade||o.formatGrade))?o:null;}catch(e){return null;}
 }
-/* 0~100점으로 이미 환산된 score를 우선 쓰고, 없으면 총점(total)이 0~100 범위일 때만 그걸 써요
- * (printStudentRewriteReport의 scoreOf와 같은 기준 — "3/5" 같은 비율 형식이 섞여 들어오는 걸 막아요). */
 function normalizedScore(o){
   const s=parseFloat(o&&o.score);
   if(!isNaN(s)&&s>=0&&s<=100)return s;
@@ -3566,9 +3228,7 @@ function levelDisplayName(cls){
   const lv=id&&LEVELS.find(l=>l.id===id);
   return lv?lv.name:'';
 }
-/* Class Level 이름("초6","중2" 등) 또는 학교 이름("안화초등학교","한빛중" 등)에서 학교급(초/중/고)만
-   뽑아내요. 자동 채점 기준(taskGrade/formatGrade)을 학년대에 맞게 다르게 적용하려고 써요 — 반레벨
-   탭에 등록된 Class Level을 먼저 보고, 그게 없으면 학생의 학교 이름으로 한 번 더 시도해요. */
+/* Class Level 이름("초6","중2" 등) 또는 학교 이름("안화초등학교","한빛중" 등)에서 학교급(초/중/고)만 뽑아내요. */
 function schoolStageFromText(s){
   const t=String(s||'').trim();
   if(!t)return'';
@@ -3577,8 +3237,7 @@ function schoolStageFromText(s){
   if(t.indexOf('고')===0||t.indexOf('고등학교')>-1)return'고';
   return'';
 }
-/* 그 제출물의 문장별 AI 첨삭(claude+gpt)에 달린 "틀린 부분" 개수를 세요 — 형식(문법·철자) 등급을
- * 자동으로 매길 때 "문장 수 대비 오류가 얼마나 적은지"를 재는 잣대로 써요. */
+/* 그 제출물의 문장별 AI 첨삭(claude+gpt)에 달린 "틀린 부분" 개수를 세요 — 형식(문법·철자) 등급을 자동으로 매길 때 "문장 수 대비 오류가 얼마나 적은지"를 재는 잣대로 써요. */
 function countAiErrors(sub,skipSuggestions){
   const aifb=parseAiFeedback(sub&&sub.aiFeedback),aifbGpt=parseAiFeedback(sub&&sub.aiFeedbackGpt);
   let n=0;
@@ -3588,30 +3247,14 @@ function countAiErrors(sub,skipSuggestions){
   });
   return n;
 }
-/** 선생님이 "📊 성적표 그래프"를 따로 입력·저장하지 않은 제출물도, 이미 갖고 있는 점수·AI 첨삭 데이터만으로
- *  성적표 섹션을 자동으로 채워서 보여줘요(수동 입력은 이제 "필수"가 아니라 "직접 조정하고 싶을 때"만 쓰는
- *  선택 기능이 됐어요). 점수 정보가 아예 없는 제출물(자동 채점 전이거나 점수가 없는 컨텐츠)은 자동으로
- *  매길 근거가 없으니 null을 돌려주고, 그 경우 예전처럼 이 섹션 자체가 안 보여요.
- *  - Class Level: "반레벨" 탭에 등록해둔, 그 학생 반의 레벨 이름을 그대로 써요.
- *  - Writing Level: 이 글의 점수를 기준으로 Level 1~5 중 하나로 매겨요(점수가 높을수록 높은 레벨).
- *  - 과제완성: 점수를 90/80/70/60 구간으로 나눠 A~E 등급을 매겨요.
- *  - 형식: 문장 수 대비 AI가 지적한 오류 개수 비율로 A~E 등급을 매겨요(오류가 적을수록 높은 등급). */
 function autoComputeRubric(sub){
   if(!sub)return null;
   const scoreVal=normalizedScore(sub);
   if(scoreVal==null)return null;
-  // (개선) "초등학생 점수가 너무 짜게 나온다"는 의견을 반영해서 한 번은 기준을 전체적으로 낮췄었는데,
-  // 그러면 중·고등학생한테까지 너무 후해질 수 있어서 이번엔 "학년대별로 다르게" 적용해요.
-  // 반레벨 탭에 등록된 Class Level(예: 초6/중2)을 우선 보고, 그게 없으면 학생의 학교 이름으로 학교급을
-  // 가늠해요(둘 다 없으면 중·고등 기준을 기본값으로 써요 — 예전 기준과 크게 다르지 않게).
+  // (개선) "초등학생 점수가 너무 짜게 나온다"는 의견을 반영해서 한 번은 기준을 전체적으로 낮췄었는데, 그러면 중·고등학생한테까지 너무 후해질 수 있어서 이번엔 "학년대별로 다르게" 적용해요.
   const classLevelName=levelDisplayName(sub.cls)||String(sub.cls||'');
   const stage=schoolStageFromText(classLevelName)||schoolStageFromText(sub.school)||'';
   const isElementary=stage==='초';
-  // 초등학생: 과제완성 80/65/50/35, 형식 오류비율 0.2/0.4/0.6/0.85 (관대한 기준)
-  // 중·고등학생(기본값 포함): 과제완성 85/70/40/25, 형식 오류비율 0.35/0.65/1.5/2.0 (제안은 오류로 안 세요).
-  // D·E는 "정말 못한 경우"에만 나오게 C 구간을 넓게 잡았어요(실제 중등 글 90편 기준 D가 4편, E는 0편).
-  // 예전 기준(90/80/70/60, 0.1/0.25/0.45/0.7)은 실제 중등 글 90편에 대 보니 형식이 전부 D·E, 총점 평균 8.7/20(최고 14)로
-  // 너무 낮게 나와서, 실제 분포(점수 중앙값 73, 문장당 오류 중앙값 0.64)에 맞춰 다시 잡았어요(평균 13.7/20, 4~20점에 고르게 퍼져요).
   const taskGrade=isElementary
     ? (scoreVal>=80?'A':scoreVal>=65?'B':scoreVal>=50?'C':scoreVal>=35?'D':'E')
     : (scoreVal>=85?'A':scoreVal>=70?'B':scoreVal>=40?'C':scoreVal>=25?'D':'E');
@@ -3633,9 +3276,6 @@ function autoComputeRubric(sub){
     auto:true
   };
 }
-/* 첨삭받은 원본과, 그걸 반영해 다시 쓴 Re-Writing을 같은 제목(point)끼리 짝지어요 — 종합 리포트
- * (printStudentRewriteReport)와, 그 전에 뜨는 "어떤 과제를 리포트에 넣을지" 선택 화면(openRewriteReportPicker)
- * 둘 다 이 짝을 그대로 써요. */
 function computeRewritePairs(subs){
   const latestByPoint=(list)=>{
     const m={};
@@ -3652,9 +3292,7 @@ function computeRewritePairs(subs){
   pairs.sort((a,b)=>String(a.original.datetime||'')<String(b.original.datetime||'')?-1:1);
   return pairs;
 }
-/* 종합 리포트 버튼을 누르면 바로 전부 뽑는 대신, 먼저 어떤 과제를 리포트에 넣을지 체크박스로
- * 고를 수 있게 하는 선택 화면이에요. 기본은 전부 선택된 상태라, 예전처럼 그냥 "리포트 만들기"만
- * 눌러도 전체 리포트가 그대로 나와요. */
+/* 종합 리포트 버튼을 누르면 바로 전부 뽑는 대신, 먼저 어떤 과제를 리포트에 넣을지 체크박스로 고를 수 있게 하는 선택 화면이에요. */
 function openRewriteReportPicker(preview){
   const subs=(preview&&preview.subs)||[];
   const pairs=computeRewritePairs(subs);
@@ -3736,12 +3374,7 @@ function printStudentRewriteReport(preview,selectedPoints){
       '</div>'+
       '</section>';
   }).join('');
-  // 원본 제출물에 점수가 남아있는 것들만 골라서 평균을 내요 — 채점이 안 된(점수 없는) 과제는
-  // 평균 계산에서 자연히 빠져요. 하나도 없으면 평균 칩 자체를 안 보여줘요.
-  // ("총점" 칸은 컨텐츠 종류에 따라 "82/100"처럼 100점 만점이 아니라 "3/5"(조건 개수) 같은 형식일 때도
-  // 있어서, parseFloat만 하면 서로 다른 잣대가 섞이거나(예: "3/5" → 3점) 이상한 값이 껴들 수 있어요.
-  // 그래서 100점 만점으로 이미 환산돼 있는 "score" 값을 우선 쓰고, 그마저 없을 때만 총점을 보되
-  // 0~100 범위를 벗어나는 값(예: 날짜가 잘못 들어간 경우)은 점수로 보지 않고 걸러내요.)
+  // 원본 제출물에 점수가 남아있는 것들만 골라서 평균을 내요 — 채점이 안 된(점수 없는) 과제는 평균 계산에서 자연히 빠져요.
   const scoreOf=(o)=>{
     const s=parseFloat(o.score);
     if(!isNaN(s)&&s>=0&&s<=100)return s;
@@ -3752,8 +3385,6 @@ function printStudentRewriteReport(preview,selectedPoints){
   const scoredPairs=pairs.map(p=>scoreOf(p.original)).filter(n=>n!=null);
   const avgScore=scoredPairs.length?Math.round((scoredPairs.reduce((a,b)=>a+b,0)/scoredPairs.length)*10)/10:null;
   const avgGrade=avgScore!=null?scoreToGrade(avgScore):null;
-  // 예전엔 여기에 "총 N개 과제에서 첨삭을 받고 Re-Writing까지 완료했어요..." 같은 설명 문단(.summary)이
-  // 있었는데, 위 meta-chip(평균 등급 등)과 내용이 겹쳐서 불필요하다는 의견을 반영해 뺐어요.
   const summaryHtml='';
   const extraCss=
     '.summary{background:#FAFAFC;border:1px solid #E2E2E8;border-left:4px solid #2B2733;border-radius:0;padding:12px 16px;font-size:13.5px;margin-bottom:24px}'+
@@ -3789,13 +3420,7 @@ function printStudentRewriteReport(preview,selectedPoints){
   if(!win){alert('팝업이 차단되어 있어요. 브라우저 팝업 차단을 해제한 뒤 다시 시도해주세요.');return;}
   win.document.open();win.document.write(html);win.document.close();
 }
-/** 선생님 화면에서 문장별 첨삭(errors[]+corrected — "틀린 부분 → 고친 부분" 형식)을 보여주고 고칠 수 있게 해요.
- *  AI가 이미 그 문장에 대해 첨삭을 만들어뒀으면 "✏️ 첨삭 수정"으로 고칠 수 있고, AI가 그 문장은 그냥 넘어갔거나
- *  (오류가 없다고 판단했거나) AI 첨삭 자체가 아직 없는 제출물이어도 "✏️ 첨삭 추가"를 눌러 선생님이 직접 처음부터
- *  틀린 부분·고친 부분을 만들 수 있어요 — 그동안은 AI가 만들어둔 것만 고칠 수 있고, 선생님이 새로 첨삭을 남기고
- *  싶을 땐 단순 텍스트 코멘트(문장별 코멘트 칸)밖에 방법이 없었던 걸 보완한 거예요.
- *  저장하면 같은 문장 번호(idx)의 내용만 덮어쓰고 나머지 문장·총평은 그대로 유지돼요(editAiFeedback은 항상
- *  전체 JSON을 통째로 덮어쓰기 때문에 fbObj.sentences를 통째로 들고 있다가 그 자리에서만 바꿔서 다시 보내요). */
+/* 선생님 화면에서 문장별 첨삭(errors[]+corrected — "틀린 부분 → 고친 부분" 형식)을 보여주고 고칠 수 있게 해요. */
 function mountEditableAiSentenceBlock(row,aiEntry,provider,idx,fbObj,accent,s){
   if(aiEntry&&typeof aiEntry!=='object')return; // 옛날 문자열 형태 코멘트는 이 UI 대상이 아니에요(호출부에서 그대로 보여줘요).
   let entry=(aiEntry&&typeof aiEntry==='object')?aiEntry:null;
@@ -3869,8 +3494,7 @@ function mountEditableAiSentenceBlock(row,aiEntry,provider,idx,fbObj,accent,s){
   showView();
   row.appendChild(wrap);
 }
-/* '오류 문장 바르게 고쳐 쓰기' 답안지 스타일(• 틀린 부분 → 고친 부분   설명 / ✔ 고친 문장)로 AI 첨삭 한 문장분을 그려요.
-   label/accent로 어느 AI인지(Claude·GPT) 구분해서 보여줘요. */
+/* '오류 문장 바르게 고쳐 쓰기' 답안지 스타일(• 틀린 부분 → 고친 부분 설명 / ✔ 고친 문장)로 AI 첨삭 한 문장분을 그려요. */
 function renderAiSentenceBlock(aiEntry,label,accent){
   label=label||'선생님 첨삭';accent=accent||'#4338ca';
   if(!aiEntry)return '';
@@ -3879,8 +3503,7 @@ function renderAiSentenceBlock(aiEntry,label,accent){
   }
   const errors=Array.isArray(aiEntry.errors)?aiEntry.errors:[];
   if(!errors.length)return '';
-  // 문장마다 "👩‍🏫 선생님 첨삭"이라는 같은 글자가 반복돼서 지저분해 보였던 부분 — 라벨은 빼고
-  // 왼쪽 색깔 띠(accent)로만 어느 AI인지 구분해요. 전체 요약 박스 쪽엔 라벨이 그대로 남아있어요.
+  // 문장마다 "👩‍🏫 선생님 첨삭"이라는 같은 글자가 반복돼서 지저분해 보였던 부분 — 라벨은 빼고 왼쪽 색깔 띠(accent)로만 어느 AI인지 구분해요.
   let html='<div style="margin-top:4px;background:#eef0ff;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.7;border-left:3px solid '+accent+'">';
   errors.forEach(e=>{
     const type=e.type||'wrong';
@@ -3912,15 +3535,8 @@ function viewMyFeedback(){setWide(true);mountView(w=>{
       if(data&&data.ok)subs=data.submissions||[];
     }catch(e){}
     loading.remove();
-    /* 실시간 구독 — 선생님이 첨삭을 남기거나 내가 다른 기기에서 새로 제출하면, 새로고침 없이
-       바로 반영돼요. 이 화면은 제출물마다 "수정하기" 같은 인라인 폼이 있어서 부분만 다시 그리기
-       어려워요 — 그래서 editSubmission 저장 뒤 지금까지 해온 것과 같은 방식으로, 최초 한 번을
-       제외하고 데이터가 바뀔 때마다 이 화면 자체를 다시 불러요(viewMyFeedback). firebase 로그인이
-       안 돼 있으면(fbSignedIn=false) 구독을 시작하지 않고 지금처럼 화면을 열 때 한 번만 받아와요. */
-    // 학생이 "제출한 글 수정하기" 칸을 열어둔 채로 있을 때 실시간 업데이트가 와서 화면이
-    // 통째로 다시 그려지면, 학생이 쓰던 수정 내용이 사라져버려요. 그래서 편집 중일 때는
-    // 화면을 즉시 다시 그리지 않고 "새 소식 있어요" 대기만 해뒀다가, 편집을 닫을 때(저장 or
-    // 취소) 그제서야 반영해요.
+    /* 실시간 구독 — 선생님이 첨삭을 남기거나 내가 다른 기기에서 새로 제출하면, 새로고침 없이 바로 반영돼요. */
+    // 학생이 "제출한 글 수정하기" 칸을 열어둔 채로 있을 때 실시간 업데이트가 와서 화면이 통째로 다시 그려지면, 학생이 쓰던 수정 내용이 사라져버려요.
     let editingOpen=false, pendingRefresh=false;
     if(fbSignedIn){
       let firstSnap=true;
@@ -3952,9 +3568,6 @@ function viewMyFeedback(){setWide(true);mountView(w=>{
         const wrongWrap=el('div');wrongWrap.innerHTML=renderDrillWrongReport(wrongArr);
         card.appendChild(wrongWrap);
       }
-      // 아직 선생님 첨삭도, (학생에게 보여지는) AI 첨삭도 하나도 없는 글쓰기·기사요약·수행평가 글은,
-      // 새 줄로 다시 내지 않고 이 자리에서 바로 고쳐 쓸 수 있게 해줘요(문법드릴·Re-Writing은 대상이
-      // 아니에요 — Re-Writing은 이미 첨삭받은 뒤에 고쳐 쓰는 전용 기능이라 여기서 또 다룰 필요가 없어요).
       const EDITABLE_TYPES=['글쓰기','기사요약','수행평가'];
       const noFeedbackYet=!(fb.overall)&&!(aifb.overall||Object.keys(aifb.sentences||{}).length)&&!(aifbGpt.overall||Object.keys(aifbGpt.sentences||{}).length);
       const canEdit=!!(s.subId&&s.text&&EDITABLE_TYPES.indexOf(submissionTypeLabel(s))>-1&&noFeedbackYet);
@@ -4053,8 +3666,7 @@ function viewMyFeedback(){setWide(true);mountView(w=>{
 });}
 
 /* ================= Re-Writing (첨삭받은 글 전체 다시 쓰기, 학생용) ================= */
-/* 목록: 첨삭(AI 첨삭 중 하나라도)이 이미 완료돼 화면에 보이는 제출물만 골라 보여줘요.
-   다시 쓴 글 자체(type==='Re-Writing')는 다시쓰기 대상에서 제외해요. */
+/* 목록: 첨삭(AI 첨삭 중 하나라도)이 이미 완료돼 화면에 보이는 제출물만 골라 보여줘요. */
 function viewRewriteList(){setWide(true);mountView(w=>{
   const bk=el('button','backbtn','◀ 홈으로');bk.onclick=viewHome;w.appendChild(bk);
   w.appendChild(el('h1','title','Re-Writing · 다시 써보기'));
@@ -4095,10 +3707,7 @@ function viewRewriteList(){setWide(true);mountView(w=>{
     });
     const doneOf=s=>doneMap.get(String(s.point||s.chapter||''));
     const eligibleAll=subs.filter(s=>submissionTypeLabel(s)!=='Re-Writing'&&s.text&&s.text.trim()&&(s.aiFeedback||s.aiFeedbackGpt));
-    // 같은 컨텐츠(같은 종류+챕터+제목)를 여러 번 제출한 경우(더블클릭 등으로 거의 동시에 두 번
-    // 저장된 옛날 기록 포함) 다시쓰기 목록엔 그때마다 한 줄씩 다 나와서 똑같은 카드가 여러 개
-    // 보였어요. 어차피 학생 입장에선 "이 컨텐츠, 다시 써보기"가 목적이라 가장 최근 제출물 하나만
-    // 보여주면 충분해서, 종류+챕터+제목이 같으면 최신 것만 남겨요.
+    // 같은 컨텐츠(같은 종류+챕터+제목)를 여러 번 제출한 경우(더블클릭 등으로 거의 동시에 두 번 저장된 옛날 기록 포함) 다시쓰기 목록엔 그때마다 한 줄씩 다 나와서 똑같은 카드가 여러 개 보였어요.
     const eligibleByKey=new Map();
     eligibleAll.forEach(s=>{
       const key=submissionTypeLabel(s)+'|'+(s.chapter||'')+'|'+(s.point||'');
@@ -4134,8 +3743,6 @@ function viewRewriteList(){setWide(true);mountView(w=>{
   })();
 });}
 
-/** 문장 안에서 바로 보여주는 비교 표시 — 바뀐 단어에만 색을 입혀서, 그대로인 단어는 평범하게 두고
- *  지워진/바뀐 단어는 빨간 취소선, 새로 들어간 단어는 종류 색(빨강=고침, 파랑=더함, 보라=제안)으로 그 자리에 끼워 넣어요. */
 function inlineDiffHtml_(e){
   const type=e.type||'wrong';
   const color=type==='missing'?'#1D4ED8':(type==='suggestion'?'#7C3AED':'#B3261E');
@@ -4158,13 +3765,6 @@ function inlineDiffHtml_(e){
   if(alts.length>1)html+=' <span style="color:#8A93A5">/</span> '+alts.slice(1).map(x=>'<b style="color:'+color+'">'+escH(x)+'</b>').join(' <span style="color:#8A93A5">/</span> ');
   return html;
 }
-/** 문장 안에서 틀린 부분(errors[].wrong)만 찾아 그 자리에만 표시를 하고 바로 옆에 고친/제안 표현을
- *  붙여요(문장 전체를 긋지 않고, 나머지 부분은 그대로 둬요). type에 따라 색만 다르게 표시해요 —
- *  "wrong"(명백히 틀림)은 검정 취소선+빨간색으로 고침, "missing"(빠진 표현 삽입)은 원래 부분은
- *  그대로 두고 파란색으로 빠진 표현만 끼워 넣어요, "suggestion"(더 나은 표현 제안)은 보라색 💡로
- *  참고용으로 보여줘요. 왜 그런지에 대한 설명(note)은 문장 중간에 끼워 넣지 않고(읽기 흐름이 끊겨서),
- *  호출하는 쪽에서 문장 "아래에 별도 줄"로 모아서 보여줘요(이 함수는 문장 자체만 그려요).
- *  여러 개의 오류가 있으면 문장에서 나온 순서대로 처리해요. */
 function renderInlineDiff(sentence,errors){
   if(!errors||!errors.length)return escH(sentence);
   const found=errors.map(e=>({e,idx:(e&&e.wrong)?sentence.indexOf(e.wrong):-1})).filter(x=>x.idx>-1).sort((a,b)=>a.idx-b.idx);
@@ -4179,8 +3779,6 @@ function renderInlineDiff(sentence,errors){
   out+=escH(sentence.slice(pos));
   return out;
 }
-/** renderInlineDiff로 문장 자체는 다 그린 뒤, 그 문장에 달린 오류들의 "왜 그런지" 설명(note)만
- *  따로 모아서 문장 아래에 줄바꿈된 목록으로 보여줘요(문장 읽기 흐름을 안 끊으려고 분리했어요). */
 function inlineDiffNotesHtml(errorsList,sentence){
   const notes=[];
   (errorsList||[]).forEach(errors=>{
@@ -4193,9 +3791,6 @@ function inlineDiffNotesHtml(errorsList,sentence){
     });
   });
   if(!notes.length)return '';
-  // 예전엔 회색/보라색 작은 글씨 한 줄로만 나와서 "왜 틀렸는지" 설명이 눈에 잘 안 띈다는 피드백이
-  // 있었어요. type별 색(빨강/파랑/보라)에 맞춘 왼쪽 띠 + 배경이 있는 카드로 바꿔서, 위 문장의 틀린
-  // 부분과 아래 설명이 색으로 바로 연결되어 보이고 시각적으로도 눈에 띄게 했어요.
   const colorOf=t=>t==='missing'?'#1D4ED8':(t==='suggestion'?'#7C3AED':'#B3261E');
   const bgOf=t=>t==='missing'?'#eef4ff':(t==='suggestion'?'#f5f0ff':'#fdeeee');
   return '<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">'+
@@ -4205,9 +3800,7 @@ function inlineDiffNotesHtml(errorsList,sentence){
     }).join('')+
     '</div>';
 }
-/** Re-Writing 체크용: 원래 문장(origSents)마다, 다시 쓴 글에서 가장 비슷한 문장을 찾아 okFn으로 확인해요.
- *  모든 원래 문장이 통과해야 true. 비슷한 문장을 하나라도 못 찾으면 null(→ 호출한 쪽이 글 전체 기준으로 판단).
- *  passIfGone=true면(지우기 조건) 비슷한 문장이 없을 때 "문장을 통째로 지웠다"고 보고 통과로 쳐요. */
+/* Re-Writing 체크용: 원래 문장(origSents)마다, 다시 쓴 글에서 가장 비슷한 문장을 찾아 okFn으로 확인해요. */
 function rwSentCheck_(newText,origSents,okFn,passIfGone){
   if(!Array.isArray(origSents)||!origSents.length)return null;
   const toks=x=>String(x||'').toLowerCase().replace(/[^a-z0-9'\s]/g,' ').split(/\s+/).filter(Boolean);
@@ -4255,18 +3848,8 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     leftScroll.appendChild(b3);
   }
   // 문장별로 별도 목록을 아래에 다시 나열하지 않고, 원문 안 틀린 부분(빨간 줄)에만 줄을 긋고 바로 옆에 고친 표현을 붙여서 보여줘요.
-  // (수정된 적 없는 문장·부분은 그대로 보여요.) 이 참고자료 영역은 자체 스크롤이 있어서, 길어져도 오른쪽 다시쓰기 칸을 안 가려요.
   const rewriteConds=[];
-  // wrongKey(원래 틀렸던 표현) 기준으로 모아둬요 — Claude/GPT 두 첨삭이 같은 틀린 부분에 서로 다른
-  // 표현을 추천하면("A로 고쳐도 되고 B로 고쳐도 돼요") 예전엔 이걸 각각 별개 조건으로 만들어서
-  // 학생이 "꼭 둘 다" 써야 체크가 다 켜지는 것처럼 보였어요. 이제 같은 wrongKey는 하나로 묶어서,
-  // 추천된 표현 중 아무거나 하나만 반영해도(또는 원래 틀린 표현이 사라지기만 해도) 통과로 봐요.
   const wrongGroups=new Map();
-  // ⚠️ AI가 "고친 표현(correct)"에 실제 영어 문구 대신 "삭제"/"이 문장 지움"처럼 한국어 지시문을
-  // 넣을 때가 있어요(완전히 없애는 게 맞는 수정이라서). 이런 지시문을 그대로 "이 글자 그대로 써야
-  // 통과"인 조건으로 만들어버리면, 학생이 시킨 대로 그 표현을 "지워서" 완벽하게 잘 고쳤는데도 그
-  // 지시문 텍스트 자체는 당연히 안 써져 있으니 계속 "사용 안 함(✕)"으로 잘못 떠요. 그래서 이런
-  // 지시문은 "문구 그대로 쓰기"가 아니라 "원래 틀렸던 표현이 더 이상 안 보이면 통과"로 다루게 해요.
   const looksLikeDeleteNote=s=>{
     const t=String(s||'').trim();
     if(!t)return true;
@@ -4276,10 +3859,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     const sents=splitSentences(sub.text);
     const listWrap=el('div');listWrap.style.marginTop='14px';
     listWrap.appendChild(el('div','fl','✍️ 원래 쓴 글 (틀린 부분은 빨간 줄, 고친 표현·해설을 옆에 표시했어요)'));
-    // 틀린 부분이 하나도 없는 문장들이 여러 개 연달아 있으면, 예전엔 문장 하나마다 각자 박스가
-    // 생겨서 화면이 쓸데없이 길고 답답해 보였어요. 이제 "고칠 것 없는 문장들"은 연달아 나오는
-    // 동안 하나의 박스에 이어붙여서(줄바꿈 없이 문단처럼) 보여주고, 고칠 부분이 있는 문장만
-    // 그 옆/아래에 자기만의 강조 박스로 따로 보여줘요.
+    // 틀린 부분이 하나도 없는 문장들이 여러 개 연달아 있으면, 예전엔 문장 하나마다 각자 박스가 생겨서 화면이 쓸데없이 길고 답답해 보였어요.
     let plainBuf=[];
     const flushPlain=()=>{
       if(!plainBuf.length)return;
@@ -4304,35 +3884,21 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
             if(wrongKey&&norm(sub.text||'').includes(wrongKey)){const dk='__delete__'+wrongKey;if(!wrongGroups.has(dk))wrongGroups.set(dk,{wrongKey,wrongText:e.wrong,corrects:[],isDelete:true,sents:[]});const gg=wrongGroups.get(dk);if(gg.sents.indexOf(sent)<0)gg.sents.push(sent);}
             return;
           }
-          // ⚠️ AI가 고친 표현을 하나가 아니라 "A / B"처럼 두 개 이상을 한 correct 문자열에 같이
-          // 담아서 줄 때가 있어요(둘 다 맞는 표현이라는 뜻). 예전엔 이 "A / B" 전체를 통째로 하나의
-          // 정답 문구로 취급해서, 학생이 그 중 하나(A만, 또는 B만)를 써도 "A / B"라는 문자열 그대로는
-          // 안 써졌으니 계속 미통과(✕)로 떴어요. 그래서 "/" 로 나눠서 각각을 별도 후보로 다뤄요 —
-          // 이러면 아래 test()가 "그중 아무거나 하나"만 확인하면 되니까 하나만 써도 통과돼요.
           const altCorrects=splitAltCorrects(e.correct);
           if(!altCorrects.length)return;
           altCorrects.forEach(altCorrect=>{
             // "(이 문장은 삭제)" 같은 한국어 지시문은 학생이 그대로 따라 쓰는 문구가 절대 아니에요. 원래 표현을 알 수 없으면 조건을 아예 만들지 않아요.
             if(!wrongKey&&looksLikeDeleteNote(altCorrect))return;
             if(wrongKey&&looksLikeDeleteNote(altCorrect)){
-              // "삭제"류 지시문은 일반 corrects 목록에 넣지 않고, 원래 틀린 표현(wrongKey)이 다시
-              // 안 보이면 통과하는 별도의 "삭제됨" 그룹으로 모아요.
+              // "삭제"류 지시문은 일반 corrects 목록에 넣지 않고, 원래 틀린 표현(wrongKey)이 다시 안 보이면 통과하는 별도의 "삭제됨" 그룹으로 모아요.
               const delGroupKey='__delete__'+wrongKey;
               if(!wrongGroups.has(delGroupKey))wrongGroups.set(delGroupKey,{wrongKey,wrongText:e.wrong,corrects:[],isDelete:true,sents:[]});{const gg=wrongGroups.get(delGroupKey);if(gg.sents.indexOf(sent)<0)gg.sents.push(sent);}
               return;
             }
             const key=norm(altCorrect);
             if(!key)return;
-            // 고칠 게 없는데 "~로 고쳐 쓰기"가 뜨던 경우를 걸러요: ① 고친 표현이 원래 표현과 (대소문자·구두점 빼고) 똑같으면
-            // 실제로 바꿀 게 없고, ② AI가 지적한 원래 표현(wrong)이 학생 글에 아예 없으면 고칠 자리 자체가 없어요.
             if(wrongKey&&key===wrongKey)return;
             if(wrongKey&&!norm(sub.text||'').includes(wrongKey))return;
-            // ⚠️ Claude/GPT 중 하나는 "틀린 표현(wrong)"까지 알려주고 다른 하나는 안 알려주는 경우
-            // (또는 같은 문장에 두 첨삭이 조금씩 다른 wrong 텍스트를 줄 때)가 있는데, 예전엔 이럴 때
-            // "고친 표현(correct)"이 완전히 같은데도 서로 다른 groupKey로 갈라져서 체크 목록에
-            // 사실상 같은 조건이 두 번(중복으로) 뜨는 문제가 있었어요("틀린 분야가 여러 개다 보니
-            // 체크가 중복되거나 꼬여있다"). 그래서 새 그룹을 만들기 전에, 이미 같은 고친 표현을
-            // 갖고 있는 기존 그룹이 있는지 먼저 찾아서 있으면 그 그룹에 합쳐요.
             let g=null;
             for(const cand of wrongGroups.values()){ if(cand.corrects.some(c=>norm(c)===key)){ g=cand; break; } }
             if(!g){
@@ -4362,19 +3928,9 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     flushPlain();
     leftScroll.appendChild(listWrap);
   }
-  // ⚠️ 예전엔 "고친 표현 그대로"를 문자 그대로 다시 써야만 통과였는데, 거기다 "원래 틀렸던 표현이
-  // 더 이상 안 보이면(=다르게라도 고쳤으면) 통과"라는 예외까지 있었어요. 문제는 다시쓰기는 전체
-  // 글을 처음부터 새로 쓰는 거라서, 한두 마디만 써도 원래 틀렸던 정확한 표현이 그 글에 다시 나올
-  // 일은 거의 없어요 — 그래서 뭘 쓰든 거의 다 "고쳐짐(✓)"으로 잘못 뜨는 문제가 있었어요(무엇을 써도
-  // 다 체크됨). 그래서 이제는 "추천된 표현 중 하나를 실제로 썼는지"만 확인해요. 문자 그대로 똑같이
-  // 안 써도(띄어쓰기·대소문자 차이, normIncludesPhrase가 허용하는 정도의 표현 차이는) 통과돼요.
+  // ⚠️ 예전엔 "고친 표현 그대로"를 문자 그대로 다시 써야만 통과였는데, 거기다 "원래 틀렸던 표현이 더 이상 안 보이면(=다르게라도 고쳤으면) 통과"라는 예외까지 있었어요.
   wrongGroups.forEach(g=>{
     if(g.isDelete){
-      // 일반 조건과 반대예요 — "원래 틀렸던 표현"을 다시 쓴 글에서 줄여야 통과예요(그대로 써야 할
-      // 정답 문구 같은 건 없으니까요). 다만 원래 글에 같은 표현이 중복으로(여러 번) 쓰였을 수 있는데,
-      // 그중 AI가 지적한 한 자리만 고치고 다른 자리는 그대로 정당하게 남겨둘 수도 있어요. 그래서
-      // "아예 하나도 없어야" 통과가 아니라 "원래 글보다 그 표현이 덜 나오면(=지적된 자리를 고쳤으면)"
-      // 통과로 봐요 — 이러면 다른 자리의 정당한 중복 사용까지 오답(✕) 처리되는 걸 막을 수 있어요.
       const delKey=norm(g.wrongText||g.wrongKey||'');
       if(!delKey)return;
       const origCount=countPhraseOccurrences(norm(sub.text||''),delKey);
@@ -4394,8 +3950,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     }
     if(!g.corrects.length)return;
     const keys=g.corrects.map(norm);
-    // ⚠️ 고친 표현이 원래 글의 다른 문장에 이미 들어 있으면(예: 위 문장에 이미 "went to school"이 있음), 그 다른 문장을 그대로 다시 쓰기만 해도
-    // 체크(✓)가 켜졌어요. 그래서 "원래 글에 있던 횟수보다 더 많이 나와야(=틀린 자리를 실제로 고쳐 썼어야)" 통과로 봐요.
+    // ⚠️ 고친 표현이 원래 글의 다른 문장에 이미 들어 있으면(예: 위 문장에 이미 "went to school"이 있음), 그 다른 문장을 그대로 다시 쓰기만 해도 체크(✓)가 켜졌어요.
     const origText=norm(sub.text||'');
     const origCounts=keys.map(k=>countPhraseOccurrences(origText,k));
     rewriteConds.push({
@@ -4404,7 +3959,6 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
         const nt=norm(t);
         if(!nt)return false;
         // 문장 단위로 봐요: 틀렸던 원래 문장에 해당하는 새 문장을 찾아서, 그 문장 안에 고친 표현이 들어 있어야 통과예요.
-        // (다른 문장에 이미 같은 표현이 있어도 상관없고, 다른 문장을 지우거나 바꿔도 영향을 안 받아요.)
         const r=rwSentCheck_(t,g.sents,ns=>keys.some(k=>normIncludesPhrase(ns,k)),false);
         if(r!==null)return r;
         // 해당 문장을 찾지 못하면(글을 많이 바꿔 씀) 글 전체에서 원래보다 더 많이 나왔는지로 판단해요.
@@ -4415,8 +3969,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
   wmid.appendChild(el('div','fl','✍️ 다시 쓰기'));
   const ta=addWordCount(el('textarea','in'));ta.placeholder='고쳐진 내용을 참고해서 전체를 처음부터 다시 써보세요.';ta.style.cssText='flex:1;min-height:420px;resize:vertical';
   wmid.appendChild(ta);
-  /* 이어쓰기 — 쓰다 만 글(임시저장)이 있으면 그걸, 없고 이미 제출한 적이 있으면 그 제출한 글을 불러와서
-     처음부터 다시 치지 않고 이어서 고치게 해요. 입력하는 동안 자동으로 임시저장되고, 뒤로 가거나 창을 닫을 때도 저장해요. */
+  /* 이어쓰기 — 쓰다 만 글(임시저장)이 있으면 그걸, 없고 이미 제출한 적이 있으면 그 제출한 글을 불러와서 처음부터 다시 치지 않고 이어서 고치게 해요. */
   const rwPoint=sub.point||sub.chapter||'';
   const resumeNote=el('div');resumeNote.style.cssText='background:#eef0ff;color:#4338ca;border-radius:10px;padding:8px 12px;font-size:13px;margin-top:8px;display:none';
   wmid.insertBefore(resumeNote,ta);
@@ -4451,10 +4004,6 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     addAiCondCheckButton(wright,rewriteUl,()=>ta.value,()=>sub.text);
   }
   const fx=el('div','fx');wmid.appendChild(fx);
-  // ⚠️ 다시 쓰기를 다 마친 뒤 소리 내어 읽고 녹음할 수 있게, 다시 쓴 글을 그대로 보여주는 읽기 전용
-  // 박스를 녹음 위젯 바로 위에 둬요 — 위쪽의 입력창(ta)은 계속 수정할 수 있는 칸이라 "이게 최종본이다"
-  // 라는 느낌이 약해서, 완성한 글만 따로 깔끔하게 보여줘야 아이들이 그걸 보면서 편하게 읽고 녹음할 수
-  // 있어요. 입력하는 동안 실시간으로 같이 업데이트돼요.
   wmid.appendChild(el('div','fl','🔊 녹음할 때 아래 완성한 글을 보면서 읽어보세요'));
   const readBox=el('div');readBox.style.cssText='margin-top:6px;padding:12px 14px;background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:10px;white-space:pre-wrap;line-height:1.7;font-size:14.5px;max-height:260px;overflow:auto';
   wmid.appendChild(readBox);
@@ -4474,8 +4023,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
       final:ta.value,progress:'원본 제출: '+(sub.datetime||'')};
     const audio=await rec.getAudio();if(audio){payload.audioBase64=audio.base64;payload.audioMime=audio.mime;}
     let sent=false;
-    // Re-Writing(다시 쓰기)은 이미 한 번 첨삭받은 글을 고쳐 쓰는 것뿐이라 AI 첨삭이 필요 없어요 —
-    // 그래서 다른 제출 화면들과 달리 triggerAiFeedbackNow를 부르지 않아요.
+    // Re-Writing(다시 쓰기)은 이미 한 번 첨삭받은 글을 고쳐 쓰는 것뿐이라 AI 첨삭이 필요 없어요 — 그래서 다른 제출 화면들과 달리 triggerAiFeedbackNow를 부르지 않아요.
     if(SUBMIT_URL){try{await fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});sent=true;}catch(e){}}
     subBtn.disabled=false;subBtn.textContent=sent?'제출 완료!':prev;
     if(sent){
@@ -4489,9 +4037,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
 });}
 
 /* ================= 교사 대시보드 ================= */
-/* 학년을 "초1~초6 / 중1~중3 / 고1~고3"으로 보여줘요. 학생 정보엔 학년이 숫자(1~6)만 저장돼 있어서, 학교 이름의
-   끝글자(…초/초등학교, …중/중학교, …고/고등학교)로 학교급을 알아내요. 학교가 비어 있거나 판단이 안 되면 "N학년"
-   처럼 숫자만 보여줘요(이미 "초3"처럼 적혀 있으면 그대로 써요). */
+/* 학년을 "초1~초6 / 중1~중3 / 고1~고3"으로 보여줘요. */
 function stageGrade(school,grade){
   const g=String(grade==null?'':grade).trim();if(!g)return '';
   if(/^(초|중|고)\s*\d+/.test(g))return g.replace(/\s+/g,'').replace(/학년$/,'');
@@ -4511,11 +4057,6 @@ function stageGradeRank(label){const m=String(label).match(/^(초|중|고)(\d+)$
 function sortStageGrades(list){return list.slice().sort((a,b)=>{const ra=stageGradeRank(a),rb=stageGradeRank(b);return ra!==rb?ra-rb:a.localeCompare(b,'ko',{numeric:true});});}
 function uniqSorted(arr){return Array.from(new Set(arr.filter(v=>v!=null&&v!=='').map(v=>String(v)))).sort((a,b)=>a.localeCompare(b,'ko'));}
 const EXAM_TYPE_OPTS=[['','전체'],['문법드릴','문법드릴'],['글쓰기','글쓰기'],['기사요약','기사요약'],['수행평가','수행평가'],['Story Writing','Story Writing'],['Re-Writing','Re-Writing']];
-/** ⚠️ 예전 Apps Script 시절 제출물엔 "유형(종류)"이 s.type 필드에 저장돼 있었는데, 지금
- *  시스템(Firebase)의 새 제출물은 이 필드를 아예 안 채워요(대신 chapter로 구분해요) — 그래서
- *  "영역" 칸이 첨삭관리·리포트·내 제출 내역 등 여러 화면에서 전부 '-'(빈 칸)으로 나오고, "제출한
- *  글 수정하기"(첨삭 전 수정) 같은 type 값에 의존하던 기능도 전부 조용히 막혀 있었어요. s.type이
- *  있으면(옛날 마이그레이션 데이터) 그대로 쓰고, 없으면 chapter로 판단해서 채워줘요. */
 /** 이름이 바뀐 학생은 명단의 현재 이름으로 보여줘요(저장된 글은 안 바꿔요). 반·학교·학년은 제출한 그때 값 그대로예요. */
 function overlayRoster_(subs,roster){
   const list=roster||ROSTER;
@@ -4524,8 +4065,6 @@ function overlayRoster_(subs,roster){
   return subs.map(x=>{
     const r=x&&m.get(String(x.id));
     if(!r)return x;
-    // 반·학교·학년은 글을 낸 그때 값을 그대로 둬요(반 변경은 학생 저장 시 이번 달 글만 서버가 옮겨줘요).
-    // 다만 그 글에 학원·학교·학년·반이 "비어 있으면"(예전 글, 명단에 나중에 정보를 채운 학생) 명단의 값으로 채워요.
     const fill={name:r.name||x.name};
     ['academy','school','schoolGrade','cls'].forEach(k=>{if((x[k]===undefined||x[k]===null||String(x[k]).trim()==='')&&r[k]!==undefined&&r[k]!==null&&String(r[k]).trim()!=='')fill[k]=r[k];});
     return Object.assign({},x,fill);
@@ -4542,51 +4081,17 @@ function submissionTypeLabel(s){
   if(chapter==='Story Writing')return 'Story Writing';
   return '문법드릴';
 }
-/** ⚠️ "AI 첨삭이 있다"를 확인하는 코드가 화면마다 따로따로 있었는데(첨삭관리 표 상태·"내 첨삭
- *  목록" 배지 개수·첨삭 통계), 서버(handleBatchGenerateMissingFeedback)는 aiFeedback·aiFeedbackGpt·
- *  aiFeedback_claude·aiFeedback_gpt 네 필드를 다 확인하는데 화면 쪽 코드 일부는 aiFeedback_claude·
- *  aiFeedback_gpt를 빼먹고 두 필드만 봤어요. 그래서 옛날 형식(aiFeedback_claude 등)으로 저장된
- *  글은 첨삭관리 표에는 "첨삭대상"(빨간색, 안 된 것처럼)으로 보이는데, "AI 첨삭 안 된 것들
- *  한번에 생성"을 누르면 서버는 이미 있다고 판단해서 대상에서 빼버려 "밀린 게 없다"고 나오는
- *  모순이 있었어요. 이제 한 곳(이 함수들)에서만 정의해서 다 같이 써요.
- *  submissionHasAiFeedback: 오직 AI가 만든 첨삭(4개 필드)만 확인해요 — 첨삭 통계·일괄 생성 대상
- *  판단처럼 "AI가 실제로 첨삭을 만들었는지"만 봐야 하는 곳에 써요.
- *  submissionHasAnyFeedback: 위 4개 필드 + 선생님이 직접 남긴 수기 첨삭(feedback)까지 봐요 —
- *  첨삭관리 표의 "첨삭완료/첨삭대상" 상태처럼 "이 글이 (AI든 사람이든) 첨삭을 받았는지"를
- *  봐야 하는 곳에 써요. */
 function submissionHasAiFeedback(s){
   return !!(s&&['aiFeedback','aiFeedbackGpt','aiFeedback_claude','aiFeedback_gpt'].some(k=>s[k]!=null&&String(s[k]).trim()!==''));
 }
 function submissionHasAnyFeedback(s){
   return submissionHasAiFeedback(s)||!!(s&&s.feedback&&String(s.feedback).trim()!=='');
 }
-/** 선생님 화면 어디를 눌러 들어가도(첨삭관리·컨텐츠 추가·학생 명단 관리 등) 왼쪽 메뉴가 항상 그
- *  자리에 있으면 좋겠다는 요청으로 만든 공용 레이아웃이에요. 예전엔 이 메뉴가 "선생님 홈" 화면
- *  안에만 있어서, 메뉴에서 다른 화면으로 들어가면 메뉴 자체가 사라지고(그 화면은 보통 "◀ 뒤로"
- *  버튼만 있는 화면 전체 레이아웃) 다시 홈으로 돌아와야만 메뉴가 보였어요. 이제 "선생님 홈"을 포함해
- *  선생님이 쓰는 관리 화면들은 전부 이 teacherMount로 열어서, 왼쪽엔 항상 같은 메뉴가 붙어있고
- *  오른쪽 본문만 화면마다 바뀌게 했어요(단, 학생 계정 화면을 그대로 재현해서 보여주는 "학생 미리보기"
- *  화면들은 학생 화면 그 자체를 보여줘야 하니 이 레이아웃을 안 써요).
- *  buildMain(mainCol)이 각 화면의 실제 내용을 오른쪽 칸에 채워 넣어요(예전에 mountView(w=>{...})의
- *  w 자리에 mainCol이 들어간다고 생각하면 돼요 — 화면 내부 코드는 그대로 두고 바깥 호출만 바꿔요). */
+/* 선생님 화면 어디를 눌러 들어가도(첨삭관리·컨텐츠 추가·학생 명단 관리 등) 왼쪽 메뉴가 항상 그 자리에 있으면 좋겠다는 요청으로 만든 공용 레이아웃이에요. */
 function teacherMount(buildMain){
   setWide(true);
   mountView(w=>{
-    // 메뉴 카드가 화면 위쪽에 붙어서 아래로 쭉 스크롤해야 본문이 보이던 걸, 메뉴는 왼쪽에
-    // 사이드바로 고정해두고 오른쪽에 본문이 더 넓게 나오도록 좌우 2단 레이아웃으로 바꿨어요
-    // (다른 학원관리 프로그램처럼 메뉴가 옆에 붙어있는 모양). setWide(true)로 페이지 폭도
-    // 넓혀서 오른쪽 영역이 좁아 보이지 않게 했어요.
     const layout=el('div');layout.style.cssText='display:flex;gap:24px;align-items:flex-start;margin-top:14px;flex-wrap:wrap';
-    // ⚠️ sticky만 걸어두면 메뉴가 화면에 붙어있긴 하지만 스크롤 자체는 그냥 페이지 전체 스크롤을
-    // 같이 타요(메뉴 안에서만 따로 스크롤되는 게 아니라). "메뉴에서만 내리고 싶다"는 요청대로,
-    // 메뉴 칸에 자기 높이(뷰포트 높이만큼)와 자기만의 스크롤(overflow-y:auto)을 줘서, 메뉴 위에서
-    // 스크롤하면 메뉴 목록만 따로 스크롤되고 오른쪽 본문은 그대로 있게 했어요.
-    // ⚠️ max-height를 100vh 기준으로 계산했더니, 실제로 화면에 보이는 영역(.view)은 위쪽 헤더/여백
-    // 때문에 100vh보다 늘 더 작아서, 메뉴가 늘어나면(버튼이 추가되면) 그 차이만큼 아래가 화면 밖으로
-    // 밀려나 스크롤을 끝까지 내려도 안 보이는 문제가 있었어요("메뉴 늘어나면 스크롤바도 반영돼야
-    // 하는거 아냐?"). 그래서 100vh 대신, 이 화면이 실제로 차지하는 .view 요소의 실제 높이(clientHeight)를
-    // 기준으로 메뉴 칸 높이를 다시 계산해요 — 화면 크기가 바뀌거나 메뉴 내용이 늘어나도 항상 정확하게
-    // 맞도록 ResizeObserver로 계속 지켜봐요.
     const sidebarCol=el('div');sidebarCol.style.cssText='flex:0 0 300px;min-width:260px;position:sticky;top:10px;overflow-y:auto';
     const mainCol=el('div');mainCol.style.cssText='flex:1;min-width:320px';
     layout.appendChild(sidebarCol);layout.appendChild(mainCol);
@@ -4611,10 +4116,7 @@ function teacherMount(buildMain){
   });
 }
 function buildTeacherMenuSidebar(sidebarCol){
-  // 메뉴 버튼이 하나씩 늘어나면서 뒤죽박죽 보이던 걸, 하는 일이 비슷한 것끼리 묶어서
-  // "콘텐츠" / "제출·리포트" / "운영 관리(관리자 전용)" 세 그룹으로 나눠 보여줘요.
-  // (다른 학원관리 프로그램의 사이드바 메뉴처럼) 그룹마다 카드로 감싸고, 그 안은 가로로 늘어놓던 걸
-  // 세로 목록으로 정리해서, 메뉴가 늘어나도 한 줄씩 깔끔하게 보이게 했어요.
+  // 메뉴 버튼이 하나씩 늘어나면서 뒤죽박죽 보이던 걸, 하는 일이 비슷한 것끼리 묶어서 "콘텐츠" / "제출·리포트" / "운영 관리(관리자 전용)" 세 그룹으로 나눠 보여줘요.
   const mkMenuGroup=(label)=>{
     const group=el('div','tmenu-group');
     const lb=el('div','tmenu-group-label',label);
@@ -4625,33 +4127,22 @@ function buildTeacherMenuSidebar(sidebarCol){
   };
   const mkMenuBtn=(label,onclick)=>{const b=el('button','tmenu-item',label);b.type='button';b.onclick=onclick;return b;};
   const menuGroups=el('div','tmenu');
-  // 학생 글을 보는 중(TEACHER_PREVIEW)에도 사이드바가 계속 붙어있게 됐으니, 매번 "◀ 학생 목록"으로
-  // 완전히 뒤로 나가지 않고도 바로 다른 화면으로 갈 수 있게 맨 위에 "학생 목록(홈)" 메뉴를 추가했어요.
   const homeGroup=mkMenuGroup('홈');
   homeGroup.row.appendChild(mkMenuBtn('🏠 학생 목록',()=>{TEACHER_PREVIEW=null;viewTeacherHome();}));
   menuGroups.appendChild(homeGroup.group);
   const contentGroup=mkMenuGroup('콘텐츠');
   contentGroup.row.appendChild(mkMenuBtn('🧩 컨텐츠 추가',()=>viewContentAdd()));
   contentGroup.row.appendChild(mkMenuBtn('🤖 AI 챗봇으로 만들기',()=>viewAiContentChatBot()));
-  // 컨텐츠 수정은 이제 관리자뿐 아니라 모든 선생님이 쓸 수 있어요 — 이미 올라간(스프레드시트에 저장된) 문제·본문·주제도
-  // 선생님이 직접 사이트에서 고칠 수 있어야 해서예요. 학생 명단 관리는 계정 관리라 관리자 전용으로 남겨둬요.
+  // 컨텐츠 수정은 이제 관리자뿐 아니라 모든 선생님이 쓸 수 있어요 — 이미 올라간(스프레드시트에 저장된) 문제·본문·주제도 선생님이 직접 사이트에서 고칠 수 있어야 해서예요.
   contentGroup.row.appendChild(mkMenuBtn('✏️ 컨텐츠 수정',()=>viewContentEditPicker()));
   menuGroups.appendChild(contentGroup.group);
   const reportGroup=mkMenuGroup('제출·리포트');
-  // 학생 홈 화면(커리큘럼)을 거치지 않고, 곧바로 "학생 목록 → 그 학생이 쓴 글 목록 → 리포트 버튼"
-  // 순서로 바로 인쇄까지 갈 수 있는 지름길이에요. 매번 학생 화면을 눌러 들어가서 컨텐츠를 찾을
-  // 필요 없이, 리포트만 뽑고 싶을 때 여기서 바로 시작하면 돼요.
+  // 학생 홈 화면(커리큘럼)을 거치지 않고, 곧바로 "학생 목록 → 그 학생이 쓴 글 목록 → 리포트 버튼" 순서로 바로 인쇄까지 갈 수 있는 지름길이에요.
   reportGroup.row.appendChild(mkMenuBtn('🖨 REPORT 인쇄',()=>viewReportStudentList()));
-  // 학생별로 묶어서 보는 "학생 목록"과 달리, 제출물 하나하나를 표로 쭉 보면서 상태(첨삭대상/완료)와
-  // 담당 선생님을 한눈에 확인·지정하고 싶다는 요청으로 추가했어요(예전 학원 관리 시스템의
-  // "첨삭관리" 화면 스타일).
   reportGroup.row.appendChild(mkMenuBtn('📋 첨삭관리',()=>viewGradingManage()));
-  // "AI 첨삭을 몇 번 했는지 컨텐츠별 통계도 보고 싶다"는 요청으로 추가했어요 — 학생이 글 쓰는
-  // 중간에 누르는 조건 확인용 AI 호출은 빼고, 실제로 AI 첨삭이 만들어진 글만 세요.
+  // "AI 첨삭을 몇 번 했는지 컨텐츠별 통계도 보고 싶다"는 요청으로 추가했어요 — 학생이 글 쓰는 중간에 누르는 조건 확인용 AI 호출은 빼고, 실제로 AI 첨삭이 만들어진 글만 세요.
   reportGroup.row.appendChild(mkMenuBtn('📊 첨삭 통계',()=>viewAiStats()));
   // "담당으로 지정되면 그 선생님이 첨삭해야 할 목록을 볼 수 있으면 좋겠다"는 요청으로 추가했어요.
-  // 첨삭관리 표를 "나에게 배정된 것 + 아직 첨삭 안 된 것"으로 미리 좁혀서 열어줘요. 몇 개가
-  // 밀려있는지 바로 보이게, 화면을 열 때 조용히 개수를 세서 버튼에 표시해요(0개면 숫자는 안 붙여요).
   const myListBtn=mkMenuBtn('📥 내 첨삭 목록',()=>viewGradingManage({teacherId:USER.id,status:'pending'}));
   reportGroup.row.appendChild(myListBtn);
   (async()=>{
@@ -4661,19 +4152,11 @@ function buildTeacherMenuSidebar(sidebarCol){
       let all=(data&&data.ok)?overlayRoster_(data.submissions||[]):[];
       if(!USER.isAdmin)all=all.filter(s=>String(s.academy||'')===String(USER.academy||''));
       const hasFeedback=submissionHasAnyFeedback;
-      // 퀴즈만 풀고 조건 영작(text)은 안 쓴 Pattern Drill 제출물은 첨삭할 글이 없으니 이 배지
-      // 개수에서도 빼요(첨삭관리 표와 같은 기준).
+      // 퀴즈만 풀고 조건 영작(text)은 안 쓴 Pattern Drill 제출물은 첨삭할 글이 없으니 이 배지 개수에서도 빼요(첨삭관리 표와 같은 기준).
       const cnt=all.filter(s=>String(s.assignedTeacherId||'')===String(USER.id)&&!hasFeedback(s)&&String(s.text||'').trim()&&String(s.chapter||'')!=='Rewriting').length;
       if(cnt>0)myListBtn.textContent='📥 내 첨삭 목록 ('+cnt+')';
     }catch(e){}
   })();
-  // "글은 냈는데 AI 첨삭이 아직 없는" 제출물(예전에 API 오류가 났었거나, 이번에 새로 추가된
-  // 문법 연계·학년별 톤 조정 기능 이전에 저장된 것들)을 학생마다 일일이 "지금 생성하기"를
-  // 누르지 않고 한 번에 처리할 수 있게 해달라는 요청으로 추가했어요. 한 번 요청에 여러 개를
-  // 다 돌리면 서버 요청 시간 제한을 넘길 수 있어서, 몇 개씩 나눠 반복 호출하며 진행 상황을
-  // 보여줘요(batchGenerateMissingFeedback, limit개씩). 전체 관리자가 학원이 여러 개 생기면서,
-  // "전체"를 한 번에 다 돌리기보다 학원별·반별로 나눠서 처리하고 싶다는 요청으로 학원·반 선택
-  // 필터를 추가했어요(학원은 전체 관리자만 골라요 — 일반 선생님·학원 관리자는 자기 학원 고정).
   const batchStatus=el('div');batchStatus.style.cssText='display:none;margin-top:10px;background:#fafaf9;border:1px solid #ecebe8;border-radius:12px;padding:12px 14px';
   const mkBatchSel=(label)=>{const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:110px';
     const lb=el('div','hint',label);lb.style.fontSize='12px';wrap.appendChild(lb);
@@ -4758,21 +4241,12 @@ function buildTeacherMenuSidebar(sidebarCol){
   reportGroup.group.appendChild(batchFilterRow);
   reportGroup.group.appendChild(batchStatus);
   menuGroups.appendChild(reportGroup.group);
-  // "전체 관리자"(isAdmin, 모든 학원)뿐 아니라 "학원별 관리자"(isAcademyAdmin, 자기 학원만)도
-  // 여기 보여요 — 학원별 관리자는 자기 학원의 학생·선생님 계정만 관리할 수 있어요(화면 안에서
-  // 다시 한 번 자기 학원으로 좁혀져요). 레벨 관리(콘텐츠 구조)는 학원 구분 없이 전체에 영향을
-  // 주는 설정이라 전체 관리자만 볼 수 있게 남겨뒀어요.
   if(USER.isAdmin||USER.isAcademyAdmin){
     const adminGroup=mkMenuGroup(USER.isAdmin?'운영 관리 (전체 관리자)':'운영 관리 (학원 관리자 · '+(USER.academy||'우리 학원')+')');
     if(USER.isAdmin)adminGroup.row.appendChild(mkMenuBtn('🏷️ 레벨 관리',()=>viewLevelManage()));
     adminGroup.row.appendChild(mkMenuBtn('👥 학생 명단 관리',()=>viewStudentManage()));
     adminGroup.row.appendChild(mkMenuBtn('🧾 리포트 설정 (로고·양식)',()=>viewReportSettings()));
     adminGroup.row.appendChild(mkMenuBtn('🧑‍🏫 선생님 계정 관리',()=>viewTeacherManage()));
-    // ⚠️ Pattern Drill(조건 영작)이 taskText가 아니라 text 필드로도 같이 저장되게 막 고쳤는데,
-    // 그 고침 전에 이미 저장된 예전 Pattern Drill 글들은 여전히 text가 비어있어요(그래서 첨삭관리
-    // 표에는 "쓴 글이 없는" 것처럼 보이거나, 반대로 실제로 쓴 글인데도 계속 "첨삭대상"으로만
-    // 보이고 AI 첨삭 생성 대상에는 안 잡히는 등 화면마다 다르게 보였어요). 한 번만 눌러서 예전
-    // 글들의 text를 taskText(또는 final)로 채워 넣는 복구 버튼이에요 — 전체 관리자만 보여요.
     if(USER.isAdmin){
       const fixMsg=el('div','fx');
       const fixBtn=mkMenuBtn('🩹 옛 Pattern Drill 글 복구',async()=>{
@@ -4798,8 +4272,7 @@ function buildTeacherMenuSidebar(sidebarCol){
   }
   sidebarCol.appendChild(menuGroups);
 }
-/* 초·중·고 학년 일괄 변환 — 전체 관리자가 로그인해서 홈에 들어오면 서버에 "자동 1회 실행"을 한 번 요청해요.
-   서버가 이미 끝났는지(플래그) 확인해서, 끝난 뒤에는 아무것도 안 해요(그래서 버튼 없이 한 번만 적용돼요). */
+/* 초·중·고 학년 일괄 변환 — 전체 관리자가 로그인해서 홈에 들어오면 서버에 "자동 1회 실행"을 한 번 요청해요. */
 let GRADE_MIGRATION_TRIED=false;
 function tryAutoGradeMigration(){
   if(GRADE_MIGRATION_TRIED||!USER.isAdmin||!SUBMIT_URL)return;
@@ -4842,8 +4315,6 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
   filterBox.style.display='none';
   (async()=>{
     let all=[],roster=[];
-    /* 제출 목록과 학생 명단을 '동시에' 받아와요(예전엔 하나 끝나고 다음 걸 받아서 시간이 두 배로 걸렸어요).
-       또 20초 안에 이 화면으로 다시 돌아오면 방금 받은 값을 바로 써서 기다리지 않게 해요. */
     const ck=(USER.isAdmin?'':(USER.academy||''))+'|'+(USER.isAdmin?1:0);
     const hit=window._thCache&&window._thCache.k===ck&&Date.now()-window._thCache.t<20000?window._thCache:null;
     if(hit){all=hit.all.slice();roster=hit.roster.slice();}
@@ -4864,11 +4335,7 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
     // 휴원·퇴원 학생은 기본으로 숨기고, 체크박스를 켜면 같이 보여요.
     const inactiveIds=new Set(roster.filter(isInactiveStudent).map(r=>String(r.id)));
     let showInactive=false;
-    /* 실시간 구독 — 학생이 새로 제출하거나 다른 선생님이 첨삭을 남기면, 새로고침 없이 이 목록에
-       바로 반영돼요. render()가 이미 준비돼 있으면 목록만 다시 그리고(renderReady), 처음부터
-       제출물이 하나도 없어서 아래 필터·render()가 아예 안 만들어졌던 경우엔 화면 자체를 새로
-       불러요(viewTeacherHome). 로그인 직후 firebase 인증이 안 됐으면(fbSignedIn=false) 구독을
-       시작하지 않고 지금까지처럼 이 화면을 열 때 한 번만 받아온 값으로 계속 동작해요. */
+    /* 실시간 구독 — 학생이 새로 제출하거나 다른 선생님이 첨삭을 남기면, 새로고침 없이 이 목록에 바로 반영돼요. */
     let renderReady=false,firstSnap=true;
     if(fbSignedIn){
       const unsub=fbDb.collection('ewl_submissions').onSnapshot(snap=>{
@@ -4970,12 +4437,7 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
   })();
 });}
 
-/* "📋 첨삭관리" — 학생별로 묶는 "학생 목록"과 달리, 제출물 하나하나를 표(줄 하나 = 제출물 하나)로
- * 쭉 보여줘요. 상태(첨삭대상/첨삭완료)를 색으로 구분하고, 영역·상태·첨삭담당·제출일로 좁혀볼 수
- * 있고, 표 안에서 바로 담당 선생님을 지정할 수 있어요(누가 실제로 첨삭했는지 자동 기록이 아니라,
- * 선생님들끼리 업무를 나누기 위해 사람이 직접 지정하는 값이에요). 줄을 누르면 그 제출물의 첨삭
- * 화면(viewTeacherSubmissionDetail)으로 바로 들어가요.
- */
+/* "📋 첨삭관리" — 학생별로 묶는 "학생 목록"과 달리, 제출물 하나하나를 표(줄 하나 = 제출물 하나)로 쭉 보여줘요. */
 function viewGradingManage(opts){teacherMount(w=>{
   const bk=el('button','backbtn','◀ 선생님 홈');bk.onclick=viewTeacherHome;w.appendChild(bk);
   w.appendChild(el('h1','title','📋 첨삭관리'));
@@ -5004,8 +4466,7 @@ function viewGradingManage(opts){teacherMount(w=>{
   opt0(fTeacher.sel,'전체');
   const oUn=el('option');oUn.value='__unassigned__';oUn.textContent='미지정';fTeacher.sel.appendChild(oUn);
   (TEACHERS||[]).forEach(t=>{const o=el('option');o.value=t.id;o.textContent=t.name||t.id;fTeacher.sel.appendChild(o);});
-  // "내 첨삭 목록" 버튼 등에서 미리 상태·담당 선생님을 정해서 들어올 수 있게(예: 이 선생님에게
-  // 배정된, 아직 안 끝난 것만 바로 보여주기) — opts로 초기 필터값을 받아서 미리 선택해둬요.
+  // "내 첨삭 목록" 버튼 등에서 미리 상태·담당 선생님을 정해서 들어올 수 있게(예: 이 선생님에게 배정된, 아직 안 끝난 것만 바로 보여주기) — opts로 초기 필터값을 받아서 미리 선택해둬요.
   if(opts&&opts.status!=null)fStatus.sel.value=opts.status;
   if(opts&&opts.teacherId!=null)fTeacher.sel.value=opts.teacherId;
   const tableWrap=el('div');tableWrap.style.cssText='overflow-x:auto;margin-top:10px';
@@ -5029,8 +4490,7 @@ function viewGradingManage(opts){teacherMount(w=>{
     loading.remove();
     if(fAcademy){opt0(fAcademy.sel,'학원 전체');uniqSorted(all.map(s=>s.academy)).forEach(v=>{const o=el('option');o.value=v;o.textContent=v||'(학원 미지정)';fAcademy.sel.appendChild(o);});}
     if(!all.length){tableWrap.appendChild(el('div','hint','아직 제출된 내역이 없어요.'));return;}
-    // 학년·반 필터 — 선택지는 실제 제출물에 있는 값으로 채우고, 앞쪽 필터(학원→학년)를 고르면
-    // 그 범위 안에 있는 학년·반만 보여줘요(반 이름은 학년·학원마다 겹칠 수 있어서요).
+    // 학년·반 필터 — 선택지는 실제 제출물에 있는 값으로 채우고, 앞쪽 필터(학원→학년)를 고르면 그 범위 안에 있는 학년·반만 보여줘요(반 이름은 학년·학원마다 겹칠 수 있어서요).
     const fillGradeCls=()=>{
       const curG=fGrade.sel.value,curC=fCls.sel.value;
       const fa0=fAcademy?fAcademy.sel.value:'';
@@ -5061,15 +4521,7 @@ function viewGradingManage(opts){teacherMount(w=>{
         if(fc&&(fc==='__none__'?!!s.cls:String(s.cls||'')!==fc))return false;
         if(ft&&submissionTypeLabel(s)!==ft)return false;
         const done=hasFeedback(s);
-        // 문법 드릴(Pattern Drill)은 퀴즈·단어배열·영작 연습만 하고 "조건 영작"은 안 쓴 채로도
-        // 제출될 수 있어요(개념 확인용 퀴즈일 뿐이라 첨삭할 글 자체가 없어요). 실제로 쓴 글(text)이
-        // 없고 첨삭도 아직 없는 건 "첨삭할 게 아예 없는" 상태라 첨삭관리 표에서 아예 빼요 — 퀴즈만
-        // 풀고 끝난 게 "첨삭대상"인 것처럼 잘못 보이던 문제를 막아줘요.
         if(!done&&!String(s.text||'').trim())return false;
-        // Re-Writing(다시 쓰기)은 이미 한 번 첨삭받은 글을 그대로 고쳐 쓰는 것뿐이라 AI 첨삭
-        // 대상이 아니에요(서버의 일괄 생성 로직도 이미 이걸 빼고 세요) — 그런데 여기 표에는 이
-        // 제외가 안 걸려있어서, Re-Writing 글이 실제로 쓴 글(text)이 있으니 "첨삭대상"으로 잘못
-        // 보였어요. "일괄 생성"은 없다고 나오는데 표에는 첨삭대상이 남아있던 불일치가 이거였어요.
         if(String(s.chapter||'')==='Rewriting')return false;
         if(fst==='pending'&&done)return false;
         if(fst==='done'&&!done)return false;
@@ -5144,16 +4596,7 @@ function viewGradingManage(opts){teacherMount(w=>{
   })();
 });}
 
-/* "📊 첨삭 통계" — 학생이 글 쓰는 중간에 누르는 "AI로 조건 확인하기"(addAiCondCheckButton)는
- * 여기 안 들어가요. 그건 조건 충족 여부만 즉석에서 확인하는 별개 기능이라 aiFeedback 필드에
- * 아무것도 남기지 않아요. 여기서 세는 건 오직 "실제로 AI 첨삭이 만들어진 제출물 수"예요
- * (학생이 제출하면 서버가 자동으로 만들거나, 선생님이 "지금 생성하기"·"한번에 생성"으로
- * 직접 만든 것 전부 포함 — 결과적으로 aiFeedback/aiFeedbackGpt가 채워진 글이면 다 세요).
- * 컨텐츠 종류는 s.type 필드가 아니라(새 제출물엔 이 필드가 안 채워져 있어요) chapter 값으로
- * 구분해요 — Paragraph Writing/Article Reading/Performance Assessment/Story Writing은
- * 고정된 챕터 이름이고, 그 외(문법드릴은 유닛마다 챕터 값이 달라요)는 전부 문법드릴로 묶어요.
- * Re-Writing(다시 쓰기)은 AI 첨삭 자체가 없는 영역이라(이미 한 번 첨삭받은 글을 고쳐 쓰는
- * 것뿐이라) 통계에서 아예 빼요 — render()의 scoped 필터에서 chapter==='Rewriting'을 걸러내요. */
+/* "📊 첨삭 통계" — 학생이 글 쓰는 중간에 누르는 "AI로 조건 확인하기"(addAiCondCheckButton)는 여기 안 들어가요. */
 const AI_STATS_TYPE_DEFS=[
   {key:'drill',label:'문법드릴',test:s=>!['Rewriting','Paragraph Writing','Article Reading','Performance Assessment','Story Writing'].includes(String(s.chapter||''))},
   {key:'paragraph',label:'Paragraph Writing',test:s=>s.chapter==='Paragraph Writing'},
@@ -5165,9 +4608,6 @@ function viewAiStats(){teacherMount(w=>{
   const bk=el('button','backbtn','◀ 선생님 홈');bk.onclick=viewTeacherHome;w.appendChild(bk);
   w.appendChild(el('h1','title','📊 첨삭 통계'));
   w.appendChild(el('div','hint','실제로 AI 첨삭이 만들어진 글 수를 학원별·컨텐츠 종류별로 합쳐서 월 단위로 보여줘요(학생별로는 안 나눠요). 학생이 글 쓰는 중간에 누르는 "AI로 조건 확인하기"는 포함되지 않아요. Re-Writing(다시 쓰기)은 AI 첨삭 대상이 아니라서 이 통계에도 포함되지 않아요.'));
-  // Re-Writing은 AI 첨삭 대상이 아닌데, 예전엔 실수로 첨삭이 만들어져 붙어있던 글들이 있을 수
-  // 있어요(그래서 예전엔 통계·첨삭관리 화면에 "첨삭완료"로 잘못 보였어요). 한 번 눌러서 그런
-  // 것들을 정리할 수 있게 버튼을 둬요 — 이미 깨끗하면 그냥 "지울 게 없다"고만 나와요.
   const cleanupRow=el('div');cleanupRow.style.cssText='margin:8px 0 0';
   const cleanupBtn=el('button','btn ghost','🧹 Re-Writing 잘못 붙은 첨삭 정리하기');cleanupBtn.type='button';cleanupBtn.style.cssText='padding:6px 12px;font-size:12.5px';
   const cleanupMsg=el('span','fx');cleanupMsg.style.marginLeft='8px';
@@ -5229,8 +4669,7 @@ function viewAiStats(){teacherMount(w=>{
       const wantAcademy=fAcademySel?fAcademySel.value:'';
       const scoped=all.filter(s=>hasFeedback(s)&&s.chapter!=='Rewriting'&&String(s.datetime||'').slice(0,7)===ym&&(!wantAcademy||String(s.academy||'')===wantAcademy));
       if(!scoped.length){tableWrap.appendChild(el('div','hint',y+'년 '+m+'월에는 AI 첨삭이 완료된 글이 없어요.'));return;}
-      // 학생별로 한 줄씩 보여주는 게 아니라, 학원별로 컨텐츠 종류마다 몇 번 AI 첨삭을 썼는지만
-      // 합쳐서 보여줘요(요청: "학원별로 콘텐츠별로 몇 회 사용했나만 보이는 거 — 애들별은 안 보여").
+      // 학생별로 한 줄씩 보여주는 게 아니라, 학원별로 컨텐츠 종류마다 몇 번 AI 첨삭을 썼는지만 합쳐서 보여줘요(요청: "학원별로 콘텐츠별로 몇 회 사용했나만 보이는 거 — 애들별은 안 보여").
       const byAcademy={};
       scoped.forEach(s=>{
         const key=String(s.academy||'').trim();
@@ -5266,9 +4705,7 @@ function viewAiStats(){teacherMount(w=>{
   })();
 });}
 
-/* "🖨 REPORT 인쇄"로 들어오면, 학생의 커리큘럼 홈 화면을 거치지 않고 곧바로 학생 목록만 보여줘요.
- * 학생을 고르면 그 학생이 그동안 제출한 글이 최신순으로 쭉 나열되고, 각 줄 오른쪽의 "리포트" 버튼을
- * 누르면 바로 그 제출물의 인쇄 화면(printSubmissionReport)이 새 탭으로 떠요. */
+/* "🖨 REPORT 인쇄"로 들어오면, 학생의 커리큘럼 홈 화면을 거치지 않고 곧바로 학생 목록만 보여줘요. */
 function viewReportStudentList(){teacherMount(w=>{
   const bk=el('button','backbtn','◀ 선생님 홈');bk.onclick=viewTeacherHome;w.appendChild(bk);
   w.appendChild(el('h1','title','🖨 REPORT 인쇄 — 학생 목록'));
@@ -5313,9 +4750,7 @@ function viewReportStudentList(){teacherMount(w=>{
     });
   })();
 });}
-/* 학생 한 명이 제출한 글을 최신순으로 쭉 나열해요. 커리큘럼 화면(viewTeacherStudent/viewHome)과
- * 다르게, 컨텐츠 목록을 훑을 필요 없이 실제로 "쓴 글" 하나하나가 바로 행으로 보이고, 행마다 오른쪽에
- * 그 글의 인쇄 리포트를 바로 여는 버튼이 있어요. */
+/* 학생 한 명이 제출한 글을 최신순으로 쭉 나열해요. */
 function viewReportStudentSubmissions(studentId,studentName,subs,backFn){teacherMount(w=>{
   const back=backFn||viewReportStudentList;
   const bk=el('button','backbtn','◀ 학생 목록');bk.onclick=back;w.appendChild(bk);
@@ -5423,9 +4858,7 @@ const CONTENT_FORMS={
     {key:'minWords',label:'전체 단어 수 최소 기준 (그림들 합쳐서, 선택)',type:'text',ph:'예) 200 — 비워두면 단어 수 검사를 안 해요'}
   ]}
 };
-/** 컨텐츠 추가/수정 화면의 "👀 미리보기"에서 씀 — 저장하기 전에 지금 입력된 값(또는 AI와 대화해서 나온 값)으로
- *  학생 화면과 비슷한 느낌을 간단히 보여줘요. 실제 학생 화면 로직(퀴즈·단어배열 등 인터랙션)을 그대로 재현하진 않고,
- *  제목·설명·조건·이미지처럼 핵심 내용 위주로 정적으로 흉내낸 미리보기예요. */
+/* 컨텐츠 추가/수정 화면의 "👀 미리보기"에서 씀 — 저장하기 전에 지금 입력된 값(또는 AI와 대화해서 나온 값)으로 학생 화면과 비슷한 느낌을 간단히 보여줘요. */
 function buildContentPreview(type, vals, imgUrls){
   const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:12px';
   const imgsHtml=(imgUrls&&imgUrls.length)?renderImages(imgUrls.join('\n')):null;
@@ -5481,8 +4914,7 @@ function buildContentPreview(type, vals, imgUrls){
   }
   return wrap;
 }
-/** 평가 영역 텍스트("영역명 | 영역만점 | 요소1; 요소2 ...", 한 줄에 하나)를 학생이 보기 좋은 HTML로 바꿔줘요.
- *  형식을 안 지킨 줄(구분자 없는 옛날 자유 서술형 평가 기준)도 앞에 "- "를 붙여 목록처럼 보여줘요. */
+/* 평가 영역 텍스트("영역명 | 영역만점 | 요소1; 요소2 ...", 한 줄에 하나)를 학생이 보기 좋은 HTML로 바꿔줘요. */
 function renderEvalAreas(text){
   if(!text)return '';
   return String(text).split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
@@ -5496,8 +4928,7 @@ function renderEvalAreas(text){
     return '<div>- '+escH(line)+'</div>';
   }).join('');
 }
-/* 수행평가의 "🧠 브레인스토밍 마인드맵"(mindmapText)을 파싱해요. 형식(한 줄에 하나씩):
-   가지 이름 | 안내 문구(선택) — 안내 문구는 없어도 돼요. */
+/* 수행평가의 "🧠 브레인스토밍 마인드맵"(mindmapText)을 파싱해요. */
 function parseMindmapText(text){
   if(!text)return [];
   return String(text).split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
@@ -5505,11 +4936,7 @@ function parseMindmapText(text){
     return { name: parts[0]||'', guide: parts[1]||'' };
   }).filter(m=>m.name);
 }
-/* 수행평가의 "📋 표 작성 칸"(tableText)을 파싱해요. 표마다 빈 줄로 구분하고, 각 표는
-     1번째 줄:  표 제목 | 안내 문구(선택)
-     "열: 열1 | 열2 | 열3 ..."  (필수)
-     "예: 값1 | 값2 | ..."      (선택 — 학생에게 회색 예시 줄로 보여줘요)
-     "행: 2"                     (선택 — 처음 보여줄 빈 행 수, 기본 2, 최대 10) */
+/* 수행평가의 "📋 표 작성 칸"(tableText)을 파싱해요. */
 function parseTableText(text){
   if(!text)return [];
   return String(text).split(/\n\s*\n/).map(block=>{
@@ -5526,8 +4953,7 @@ function parseTableText(text){
     return (t.title&&t.cols.length)?t:null;
   }).filter(Boolean);
 }
-/* 수행평가의 "✏️ 글의 뼈대 잡기"(frameText)를 파싱해요. 형식(한 줄에 하나씩):
-   구성 이름 | 문장 시작 단서(세미콜론으로 구분) | 선생님 예시 문장 — 뒤 두 칸은 선택이에요. */
+/* 수행평가의 "✏️ 글의 뼈대 잡기"(frameText)를 파싱해요. */
 function parseFrameText(text){
   if(!text)return [];
   return String(text).split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
@@ -5539,14 +4965,7 @@ function parseFrameText(text){
     };
   }).filter(f=>f.name);
 }
-/* 수행평가의 "🔧 오늘의 문법 연습"(grammarSwapText)을 파싱해요.
-   [새 형식] 문법 항목마다 빈 줄로 구분하고, 각 항목은:
-     1번째 줄:  문법명 | 설명
-     이어지는 줄들: "- 영어 예문 | 한글 해석" (여러 개 가능)
-     마지막 줄(선택): "연습: 기본 문장" (학생이 이 문법으로 바꿔 써볼 문장)
-   [예전 형식과 호환] 빈 줄 없이 한 줄에 문법 하나씩(문법명 | 설명 | 예시 변형 문장 | 연습용 기본 문장)
-     넣어둔 예전 데이터도 그대로 계속 인식해요.
-   결과 객체: { name, explain, examples:[{en,kr}, ...], base } — 예전 형식은 examples가 항목 1개짜리 배열이 돼요. */
+/* 수행평가의 "🔧 오늘의 문법 연습"(grammarSwapText)을 파싱해요. */
 function parseGrammarSwapText(text){
   if(!text)return [];
   const raw=String(text).replace(/\r\n/g,'\n');
@@ -5592,15 +5011,13 @@ function viewContentAdd(){teacherMount(w=>{
   w.appendChild(back);
 });}
 
-/* ---- 종류 구분 없이 한 번에 대화하는 AI 챗봇 — 대화로 내용을 다 만든 뒤 "이어서 만들기"로 해당 종류의
- *      추가 화면으로 넘어가면, 거기서 이미지 추가·최종 저장까지 마무리해요. ---- */
+/* ---- 종류 구분 없이 한 번에 대화하는 AI 챗봇 — 대화로 내용을 다 만든 뒤 "이어서 만들기"로 해당 종류의 추가 화면으로 넘어가면, 거기서 이미지 추가·최종 저장까지 마무리해요. */
 function viewAiContentChatBot(){teacherMount(w=>{
   const bk=el('button','backbtn','◀ 홈으로');bk.onclick=()=>viewTeacherHome();w.appendChild(bk);
   w.appendChild(el('h1','title','🤖 AI 챗봇으로 컨텐츠 만들기'));
   w.appendChild(el('div','hint','문법 드릴·문단 쓰기·기사 요약·수행평가 중 어떤 종류인지 먼저 고르지 않아도 돼요 — 그냥 원하는 걸 편하게 말하면 AI가 알아서 종류를 판단하고 내용을 채워가요. 다 됐으면 오른쪽의 "이어서 만들기"를 눌러 해당 종류의 추가 화면으로 넘어가서 이미지 추가와 최종 저장을 마무리하면 돼요.'));
 
-  // (viewAddContentForm과 같은 이유로) 왼쪽 메뉴 사이드바가 생기면서 줄어든 폭에 맞춰 두 칸의
-  // 기준 폭을 살짝 줄여서, 노트북 화면에서도 세로로 안 쌓이고 나란히 보이게 했어요.
+  // (viewAddContentForm과 같은 이유로) 왼쪽 메뉴 사이드바가 생기면서 줄어든 폭에 맞춰 두 칸의 기준 폭을 살짝 줄여서, 노트북 화면에서도 세로로 안 쌓이고 나란히 보이게 했어요.
   const cols=el('div');cols.style.cssText='display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:14px';
   const leftCol=el('div');leftCol.style.cssText='flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:10px';
   const rightCol=el('div');rightCol.style.cssText='flex:1 1 300px;min-width:260px;display:flex;flex-direction:column;gap:10px';
@@ -5772,8 +5189,6 @@ function viewContentEditList(type){teacherMount(w=>{
       const data=await res.json();
       if(data&&data.ok)items=data.items||[];
     }catch(e){}
-    // Story Writing은 제목 앞 "[1-2]" 번호로 순서를 관리하시니, 여기도 학생 화면과 똑같은 기준으로
-    // 정렬해서 보여줘요(번호 없는 다른 종류는 원래 순서 그대로예요 — storyTitleSortKey가 그냥 통과시켜요).
     if(type==='story')items=sortStoryList(items);
     loading.remove();
     if(!items.length){box.appendChild(el('div','hint','아직 추가된 항목이 없어요.'));return;}
@@ -5814,8 +5229,6 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
   w.appendChild(el('h1','title',spec.emoji+' '+spec.label+(isEdit?' 수정':' 추가')));
   w.appendChild(el('div','hint',isEdit?'기존 내용을 불러왔어요. 원하는 부분만 고친 뒤 저장하면 돼요.':'한 줄 입력 칸은 짧은 정보를, 여러 줄 입력 칸은 안내(placeholder)에 나온 형식대로 한 줄에 하나씩 적어주세요. 필요 없는 줄은 비워둬도 돼요.'));
 
-  /* ---- 만들다가 중간에 꺼도 이어할 수 있게, 이 선생님(아이디) + 이 컨텐츠(종류·수정이면 그 글 id) 기준으로
-   *      이 브라우저에만 임시 저장해둬요 (다른 선생님 계정이나 다른 컴퓨터에서는 안 보여요, 서버 저장 아님). ---- */
   function draftKey(){ return 'ewlDraft_'+(USER.id||'anon')+'_'+type+'_'+(editId||'new'); }
   function saveDraftLocal(){
     try{
@@ -5831,10 +5244,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
   draftBanner.appendChild(draftBannerText);draftBanner.appendChild(draftClearBtn);
   w.appendChild(draftBanner);
 
-  // ⚠️ 왼쪽에 선생님 메뉴 사이드바가 항상 붙어있게 되면서, 그만큼 이 화면(가운데 입력 폼 + 오른쪽
-  // AI 도구)이 쓸 수 있는 가로 폭이 줄어들었어요. 예전 기준(460+320px)은 노트북 화면에서 폭이
-  // 살짝 모자라 두 칸이 세로로 쌓여버렸고(그래서 AI 도구가 화면 아래로 밀려나 있었어요), 폭을
-  // 조금 줄여서 "메뉴 | 입력 폼 | AI 도구" 세 칸이 웬만한 화면에서는 항상 나란히 보이게 했어요.
+  // ⚠️ 왼쪽에 선생님 메뉴 사이드바가 항상 붙어있게 되면서, 그만큼 이 화면(가운데 입력 폼 + 오른쪽 AI 도구)이 쓸 수 있는 가로 폭이 줄어들었어요.
   const cols=el('div');cols.style.cssText='display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:14px';
   const leftCol=el('div');leftCol.style.cssText='flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:16px';
   const rightCol=el('div');rightCol.style.cssText='flex:0 1 280px;min-width:250px;display:flex;flex-direction:column;gap:16px';
@@ -5870,8 +5280,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
     else{inp=el('input','in');inp.type='text';inp.style.cssText='padding:10px;font-size:14px;border-radius:10px';}
     if(f.ph)inp.placeholder=f.ph;
     if(isEdit&&type==='pattern'&&f.key==='unitId'){inp.value=editId;inp.disabled=true;}
-    // 대상 학년처럼 "숫자만" 받아야 하는 칸은 입력하는 중에 숫자가 아닌 글자를 바로 걸러내요
-    // (학생 계정의 '학년' 칸과 정확히 문자열로 매칭되는 값이라, 숫자 형태를 지켜야 매칭이 잘 돼요).
+    // 대상 학년처럼 "숫자만" 받아야 하는 칸은 입력하는 중에 숫자가 아닌 글자를 바로 걸러내요 (학생 계정의 '학년' 칸과 정확히 문자열로 매칭되는 값이라, 숫자 형태를 지켜야 매칭이 잘 돼요).
     if(f.numeric){inp.inputMode='numeric';inp.addEventListener('input',()=>{const v=inp.value.replace(/[^0-9]/g,'');if(v!==inp.value)inp.value=v;});}
     inp.oninput=()=>saveDraftLocal();
     wrap.appendChild(inp);
@@ -5937,11 +5346,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
         const dataUrl=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(splitFile);});
         const img=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=dataUrl;});
         const pieces=[];
-        // 그림칸은 항상 정사각형으로 꽉 채워 보여주기(cover) 때문에, 조각이 정사각형이 아니면 화면에
-        // 표시될 때 길쭉한 방향의 양 끝이 밀려나 안 보일 수 있어요. 그래서 조각을 자를 때부터 아예
-        // 정사각형 캔버스 한가운데에 비율 그대로(레터박스) 그려 넣어요 — 남는 위아래(또는 좌우) 여백은
-        // 검은색으로 채우고, 이렇게 만들어진 정사각형 이미지 자체를 저장하니 나중에 크롭/줌을 어떻게
-        // 조정해도 원본 조각의 어느 부분도 잘리지 않아요.
+        // 그림칸은 항상 정사각형으로 꽉 채워 보여주기(cover) 때문에, 조각이 정사각형이 아니면 화면에 표시될 때 길쭉한 방향의 양 끝이 밀려나 안 보일 수 있어요.
         for(let i=0;i<n;i++){
           let cw,ch,sx,sy;
           if(dir==='grid'){
@@ -5968,9 +5373,6 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
           while(out.length>40000&&quality>0.35){quality-=0.1;out=canvas.toDataURL('image/jpeg',quality);}
           pieces.push(out);
         }
-        // 조각의 데이터 URL(url)에서 base64 부분만 뽑아 _imgB64/_imgMime에도 같이 저장해요 — 이게 없으면
-        // "✨ AI로 질문·단어 채우기"가 이 조각 그림을 전혀 못 보고 이야기 제목만 보고 단어를 지어내서,
-        // 실제로 그림에 없는 단어가 자꾸 섞이거나 그림마다 비슷한 단어가 겹치는 문제가 있었어요.
         storyPics=pieces.map(url=>({url,crop:'center center',zoom:100,questions:'',words:'',starter:'',_imgB64:url.split(',')[1]||'',_imgMime:'image/jpeg'}));
         renderStoryPics();refreshPreview();saveDraftLocal();
         splitMsg.className='fx ok';splitMsg.textContent=n+'등분해서 그림 칸을 새로 채웠어요! 조각이 정사각형이 아니어도 잘리지 않도록 위아래(또는 좌우) 여백을 검은색으로 채워 전체가 다 보이게 넣었어요. 이제 각 칸에 질문·단어를 채워주세요.';
@@ -6030,12 +5432,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
           finally{ genBtnP.disabled=false; }
         };
         const aiFillBtn=el('button','btn ghost','✨ AI로 질문·단어 채우기');aiFillBtn.type='button';aiFillBtn.style.cssText='padding:6px 10px;font-size:12px';
-        // ⚠️ 이미 단어가 겹치거나(예: 다른 그림에서 쓴 "bucket"을 또 씀) 그림을 잘못 읽어서 엉뚱한
-        // 결과가 나왔을 때, "다시 시킬 수 있는 게 없다"는 요청으로 추가한 재생성 버튼이에요.
-        // 원래 "AI로 채우기" 버튼은 이미 값이 채워진 칸은 "그대로 두라"고 AI에게 보내서, 한 번
-        // 채워지고 나면 다시 눌러도 사실상 아무것도 안 바뀌었어요(재시도가 안 되는 버그나 다름없었어요).
-        // 이 버튼은 지금 채워진 값을 아예 AI에게 안 보내고(새로 만들라고), 결과가 오면 무조건
-        // 덮어써서 진짜로 "다시 생성"이 되게 해요.
+        // ⚠️ 이미 단어가 겹치거나(예: 다른 그림에서 쓴 "bucket"을 또 씀) 그림을 잘못 읽어서 엉뚱한 결과가 나왔을 때, "다시 시킬 수 있는 게 없다"는 요청으로 추가한 재생성 버튼이에요.
         const aiRedoBtn=el('button','btn ghost','🔄 다시 생성');aiRedoBtn.type='button';aiRedoBtn.style.cssText='padding:6px 10px;font-size:12px';
         const aiFillDifficultySel=el('select','in');aiFillDifficultySel.style.cssText='padding:4px 8px;font-size:11.5px;border-radius:8px';
         [['초3-4','난이도: 쉬움(초3-4)'],['초5-6','난이도: 초5-6'],['중등','난이도: 중등(더 어렵게)']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;aiFillDifficultySel.appendChild(o);});
@@ -6049,8 +5446,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
             {key:'starter',label:'시작 문장 (선택, 영어 한 문장)',hint:'First, George draws a picture.'}
           ];
           const seed={};
-          // force일 때는 지금 채워진 값을 seed로 안 보내요 — "이미 채워진 값(그대로 두기)"로 보이면
-          // AI가 새로 안 만들고 그대로 돌려주니까요. 대신 아래서 결과를 받으면 무조건 덮어써요.
+          // force일 때는 지금 채워진 값을 seed로 안 보내요 — "이미 채워진 값(그대로 두기)"로 보이면 AI가 새로 안 만들고 그대로 돌려주니까요.
           if(!force){
             if(p.questions&&p.questions.trim())seed.questions=p.questions.trim();
             if(p.words&&p.words.trim())seed.words=p.words.trim();
@@ -6064,8 +5460,6 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
           if(p._imgDesc)seed.pictureDescription=p._imgDesc;
           const diffLabelMap={'초3-4':'초등 3-4학년 수준 (짧고 쉬운 단어·문장 위주)','초5-6':'초등 5-6학년 수준 (조금 더 다양한 단어와 문장 구조)','중등':'중학생 수준 (더 풍부한 어휘와 문장을 쓰되, 여전히 명확하고 이해하기 쉽게)'};
           seed.difficulty=diffLabelMap[aiFillDifficultySel.value]||aiFillDifficultySel.value;
-          // 다른 그림에서 이미 쓴 단어·질문을 모아서 같이 보내면, AI가 이번 그림에서는 그걸 반복하지 않고
-          // 새로운 단어·질문으로 채워줄 수 있어요(그림이 여러 장이라 단어/질문이 자꾸 비슷하게 겹치던 문제를 줄여줘요).
           const otherWordsArr=[],otherQuestionsArr=[];
           storyPics.forEach((op,oi)=>{
             if(oi===i)return;
@@ -6093,8 +5487,6 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
             };
             let picked=await callAI(body);
             if(!picked||!Object.keys(picked).length){aiFillMsg.className='fx';aiFillMsg.textContent='채울 빈 칸이 없었어요.';return;}
-            // ⚠️ 단어 중복을 프롬프트만 믿지 않고 여기서 직접 검사해요 — 다른 그림에 이미 있는 단어(색·복수형 차이 무시)나
-            // 같은 그림 안에서 두 번 나온 단어를 걸러내고, 걸러진 게 있으면 "이 단어들은 빼고" 한 번 더 시켜서 채워요.
             const otherKeys=new Set(otherWordsArr.map(normWordKey).filter(Boolean));
             const cleanWords=(txt)=>{
               const seen=new Set(),kept=[],dropped=[];
@@ -6415,10 +5807,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
   }
   draftClearBtn.onclick=()=>{ clearDraftLocal(); viewAddContentForm(type, editId); };
 
-  /* ---- Story Writing 전용: 새로 추가할 때 제목 앞 "[n-n]" 번호를 자동으로 매겨요. 같은 레벨
-   *      안에서 가장 큰 번호 다음으로 이어 붙이고, 뒷자리(n)가 10을 넘어가면 앞자리를 하나 올리고
-   *      뒷자리는 1로 돌아가요(1-10 다음은 2-1). 레벨 칸을 바꾸면(예: L0→L1) 그 레벨 기준으로
-   *      다시 계산해요. 수정 화면에서는 이미 정해진 번호를 건드리지 않아요. ---- */
+  /* ---- Story Writing 전용: 새로 추가할 때 제목 앞 "[n-n]" 번호를 자동으로 매겨요. */
   if(type==='story'&&!isEdit){
     const computeNextStoryNum=(levelVal)=>{
       const lvl=String(levelVal||'').trim();
@@ -6489,8 +5878,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
         const applyBtn=el('button','btn ghost','체크한 칸 적용하기');applyBtn.type='button';
         applyBtn.style.cssText='padding:6px 12px;font-size:13px;border-color:'+p.color+';color:'+p.color;
         head.appendChild(applyBtn);
-        // 필요 없는 부분은 체크를 풀어서 뺄 수 있어요. 지금 칸이 비어 있으면 기본으로 체크돼 있고,
-        // 이미 내용이 있는 칸은 기본으로 체크가 풀려 있어요(체크하면 AI 결과로 덮어써요).
+        // 필요 없는 부분은 체크를 풀어서 뺄 수 있어요.
         const rowsBox=el('div');rowsBox.style.cssText='margin-top:6px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto';
         const checks=[];
         Object.keys(r.fields).forEach(k=>{
@@ -6594,9 +5982,6 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
       let data=null;try{data=await res.json();}catch(e){}
       if(data&&data.ok===false)throw new Error(data.error||'저장 실패');
       clearDraftLocal();
-      // 저장/수정 직후 이 화면(같은 페이지)에서 바로 다른 화면으로 이동해도 방금 바뀐 내용이 보이도록,
-      // 페이지를 새로고침하지 않고도 서버 최신 컨텐츠를 다시 받아와서 메모리(GEN·GENEXAM 등)를 갱신해요.
-      // (이걸 안 해두면, 예전처럼 브라우저를 완전히 새로고침해야만 방금 저장한 내용이 화면에 반영됐어요.)
       try{ await loadLiveContent(); }catch(e){}
       msg.className='fx ok';msg.textContent='✅ '+(isEdit?'수정했어요!':'저장했어요!')+' 바로 반영됐어요 — 다른 화면으로 이동하면 최신 내용으로 보여요.';
       if(!isEdit)spec.fields.forEach(f=>{refs[f.key].value='';});
@@ -6794,9 +6179,6 @@ const STUDENT_FIELDS=[
   {key:'id',label:'아이디',ph:'예) kim01'},
   {key:'pw',label:'비밀번호',ph:'예) 1234'},
   {key:'name',label:'이름',ph:'예) 김민준'},
-  // 학교/학년 형식이 콘텐츠의 "대상 학교"·"대상 학년" 칸과 글자 그대로 똑같아야 매칭돼요(예:
-  // 콘텐츠에 "잠원중"이라고 적어뒀는데 학생 정보엔 "잠원중학교"라고 적으면 그 콘텐츠가 안 보여요).
-  // 그래서 형식을 여기 직접 보이게 적어뒀어요.
   {key:'school',label:'학교',ph:'예) 잠원중',note:'꼭 "OO초"·"OO중"·"OO고" 형식으로 적어주세요 (예: 잠원중, 서울고). "잠원중학교"처럼 적으면 콘텐츠 대상 매칭이 안 될 수 있어요.'},
   {key:'schoolGrade',label:'학년',type:'gradeSelect'},
   {key:'cls',label:'반',ph:'예) A반 (없으면 비워둬도 돼요)'},
@@ -6813,8 +6195,7 @@ function viewStudentManage(){teacherMount(w=>{
   titleRow.appendChild(addBtn);
   w.appendChild(titleRow);
   w.appendChild(el('div','hint','아이디·비밀번호·이름과 학교/학년/반/학원 정보를 여기서 바로 추가·수정·삭제할 수 있어요. 저장은 즉시 반영돼요 (별도 사이트 반영 버튼이 필요 없어요).'));
-  // 학생이 많아지면 이름순 나열만으론 찾기 불편해서, 교사 홈 화면 필터와 같은 방식으로
-  // 학원/학교/학년/반을 각각 골라 좁혀볼 수 있게 했어요 (선택 안 하면 "전체").
+  // 학생이 많아지면 이름순 나열만으론 찾기 불편해서, 교사 홈 화면 필터와 같은 방식으로 학원/학교/학년/반을 각각 골라 좁혀볼 수 있게 했어요 (선택 안 하면 "전체").
   const mkFilterSelect=(label)=>{const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:110px';
     const lb=el('div','hint',label);lb.style.fontSize='12px';wrap.appendChild(lb);
     const sel=el('select','in');sel.style.cssText='padding:8px 10px;font-size:14px;border-radius:10px';wrap.appendChild(sel);
@@ -6838,8 +6219,7 @@ function viewStudentManage(){teacherMount(w=>{
         // 이름·학교 등을 방금 고쳤을 수 있어서, 다른 화면(제출 목록·리포트 학생 목록 등)이 쓰는 전역 명단도 같이 최신으로 맞춰요.
         ROSTER=students.slice();try{saveRosterCache(ROSTER,TEACHERS,CLASS_LEVELS);}catch(e2){}}
     }catch(e){}
-    // 학원별 관리자(isAcademyAdmin)는 전체 관리자와 달리 자기 학원 학생만 봐야 해서, 여기서
-    // 미리 걸러둬요(학원 선택 필터도 안 보여줘요 — 어차피 하나뿐이라 고를 필요가 없어요).
+    // 학원별 관리자(isAcademyAdmin)는 전체 관리자와 달리 자기 학원 학생만 봐야 해서, 여기서 미리 걸러둬요(학원 선택 필터도 안 보여줘요 — 어차피 하나뿐이라 고를 필요가 없어요).
     if(!USER.isAdmin&&USER.isAcademyAdmin)students=students.filter(s=>String(s.academy||'').trim()===String(USER.academy||'').trim());
     loading.remove();
     if(!students.length){box.appendChild(el('div','hint','등록된 학생이 없어요. "+ 새 학생 추가"로 첫 학생을 등록해보세요.'));return;}
@@ -6881,8 +6261,7 @@ function viewStudentManage(){teacherMount(w=>{
     const uniq=key=>Array.from(new Set(students.map(s=>String(s[key]||'').trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}));
     const render=()=>{
       box.innerHTML='';
-      // 학원을 고르면 그 학원에 속한 학생만 대상으로 학교/학년/반 선택지를 다시 만들어서,
-      // 존재하지 않는 조합(예: 그 학원엔 없는 학교)이 안 뜨게 해요.
+      // 학원을 고르면 그 학원에 속한 학생만 대상으로 학교/학년/반 선택지를 다시 만들어서, 존재하지 않는 조합(예: 그 학원엔 없는 학교)이 안 뜨게 해요.
       const wantAcademy=fAcademy.sel.value,wantSchool=fSchool.sel.value,wantGrade=fGrade.sel.value,wantCls=fCls.sel.value;
       const byAcademy=wantAcademy?students.filter(s=>String(s.academy||'').trim()===wantAcademy):students;
       fillOptions(fAcademy.sel,uniq('academy'),'학원 전체');fAcademy.sel.value=wantAcademy;
@@ -6908,10 +6287,7 @@ function viewStudentManage(){teacherMount(w=>{
     render();
   })();
 });}
-/* 아이디 중복 검토(화면 쪽) — 저장하기 직전에 최신 명단(학생+선생님)을 다시 받아와서, 대소문자·앞뒤 공백 차이를
-   무시하고 같은 아이디가 이미 있으면 서버에 보내지 않고 바로 알려줘요. 서버(handleSaveStudent/handleSaveTeacher)도
-   같은 검토를 한 번 더 해요 — 서버가 예전 버전이어도 화면에서 먼저 막히게 이중으로 둔 거예요.
-   kind: 'student'|'teacher', originalId: 수정 중인 계정의 원래 아이디(자기 자신은 겹침으로 안 쳐요). */
+/* 아이디 중복 검토(화면 쪽) — 저장하기 직전에 최신 명단(학생+선생님)을 다시 받아와서, 대소문자·앞뒤 공백 차이를 무시하고 같은 아이디가 이미 있으면 서버에 보내지 않고 바로 알려줘요. */
 async function checkIdDup_(id,kind,originalId){
   const norm=x=>String(x==null?'':x).trim().toLowerCase();
   const key=norm(id);if(!key)return '';
@@ -6939,8 +6315,7 @@ function viewStudentForm(existing){teacherMount(w=>{
   w.appendChild(el('div','hint',isEdit?'아이디를 바꾸면 학생은 새 아이디로 로그인해야 해요 (다른 학생이 이미 쓰는 아이디로는 바꿀 수 없어요).':'아이디·비밀번호·이름은 꼭 채워주세요. 나머지는 비워둬도 로그인엔 문제없어요.'));
   const form=el('div');form.style.cssText='display:flex;flex-direction:column;gap:14px;margin-top:16px';
   const refs={};
-  // 학원별 관리자(isAcademyAdmin)는 다른 학원에 학생을 등록/이관할 수 없게, "학원" 칸을 자기
-  // 학원 값으로 고정하고 수정하지 못하게 해요(전체 관리자만 자유롭게 적을 수 있어요).
+  // 학원별 관리자(isAcademyAdmin)는 다른 학원에 학생을 등록/이관할 수 없게, "학원" 칸을 자기 학원 값으로 고정하고 수정하지 못하게 해요(전체 관리자만 자유롭게 적을 수 있어요).
   const lockAcademy=!USER.isAdmin&&USER.isAcademyAdmin;
   STUDENT_FIELDS.forEach(f=>{
     const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:6px';
@@ -7012,12 +6387,7 @@ function viewStudentForm(existing){teacherMount(w=>{
   };
 });}
 
-/* "전체 관리자"뿐 아니라 "학원별 관리자"도 선생님 계정을 만들 수 있게 해달라는 요청으로 추가했어요.
- * - 전체 관리자(USER.isAdmin): 모든 학원의 선생님 계정을 보고, 새 관리자(전체/학원별)를 지정할 수 있어요.
- * - 학원별 관리자(USER.isAcademyAdmin만 true): 자기 학원 선생님만 보이고, 새로 만드는 계정은 항상
- *   "일반 선생님"이에요(관리자 권한은 줄 수 없어요) — 다른 관리자 계정도 여기서 손댈 수 없어요.
- * 실제 권한 확인은 서버(handleSaveTeacher/handleDeleteTeacher)에서 한 번 더 해요 — 화면에서 막아놔도
- * 요청 자체를 조작하면 우회될 수 있어서, 학원 밖 계정 수정·관리자 권한 부여는 서버도 거절해요. */
+/* "전체 관리자"뿐 아니라 "학원별 관리자"도 선생님 계정을 만들 수 있게 해달라는 요청으로 추가했어요. */
 function viewTeacherManage(){teacherMount(w=>{
   const bk=el('button','backbtn','◀ 선생님 홈');bk.onclick=viewTeacherHome;w.appendChild(bk);
   const titleRow=el('div');titleRow.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap';
@@ -7028,8 +6398,6 @@ function viewTeacherManage(){teacherMount(w=>{
   w.appendChild(titleRow);
   w.appendChild(el('div','hint',USER.isAdmin?'모든 학원의 선생님 계정을 관리할 수 있어요. 관리자 권한(전체/학원별)도 여기서 지정할 수 있어요.':'우리 학원('+(USER.academy||'')+') 선생님 계정만 보여요. 관리자 권한은 전체 관리자만 지정할 수 있어요.'));
   // 선생님 수가 늘면서 "학원별로, 권한별로 좁혀서 보고 싶다"는 요청으로 필터를 추가했어요.
-  // 학원 드롭다운은 전체 관리자한테만 의미가 있어요(학원별 관리자는 애초에 자기 학원 계정만
-  // 보이니까요). 권한 드롭다운(전체 관리자/학원 관리자/선생님)은 누구나 쓸 수 있어요.
   const filterBox=el('div');filterBox.style.cssText='display:none;gap:10px;flex-wrap:wrap;margin:14px 0';
   w.appendChild(filterBox);
   const mkSelect=(label)=>{const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:130px';
@@ -7050,11 +6418,6 @@ function viewTeacherManage(){teacherMount(w=>{
   const roleKey=t=>t.isAdmin?'admin':(t.isAcademyAdmin?'academyAdmin':'teacher');
   (async()=>{
     let teachers=[];
-    // ⚠️ fetchRoster()는 한 번 받아오면 그 결과를 계속 재사용하는 캐시라(로그인 화면에서는 그게
-    // 맞아요 — 매번 새로 받을 필요가 없으니까), 여기서 그대로 쓰면 방금 추가·삭제한 선생님이
-    // 새로고침 전까지 반영이 안 됐어요. 이 화면은 "지금 명단"을 봐야 하는 관리 화면이라 캐시를
-    // 거치지 않고 매번 서버에서 새로 받아와요(전역 TEACHERS·캐시도 같이 갱신해서 다른 화면도
-    // 최신 값을 쓰게 해요).
     try{
       const res=await fetch(SUBMIT_URL+'?_t='+Date.now(),{cache:'no-store'});
       const data=await res.json();
@@ -7080,9 +6443,6 @@ function viewTeacherManage(){teacherMount(w=>{
       row.appendChild(el('div','dot','●'));
       const ctx=[t.academy,roleLabel(t)].filter(Boolean).join(' · ');
       row.appendChild(el('div','pt',(t.name||t.id)+' <span style="color:#6b7684;font-weight:600;font-size:13px">('+t.id+(ctx?' · '+ctx:'')+')</span>'));
-      // 학원별 관리자는 다른 관리자 계정(전체/학원별)을 건드릴 수 없게, 그런 계정엔 수정·삭제
-      // 버튼 자체를 안 보여줘요(본인이 본인 계정을 고치는 것도 실수로 관리자 권한을 잃을 수
-      // 있어서 막아뒀어요 — 계정 정보를 바꾸고 싶으면 전체 관리자에게 요청하면 돼요).
       const canManage=USER.isAdmin||(USER.isAcademyAdmin&&!t.isAdmin&&!t.isAcademyAdmin&&String(t.id)!==String(USER.id));
       if(canManage){
         const btnRow=el('div');btnRow.style.cssText='display:flex;gap:8px;margin-top:8px';
@@ -7141,8 +6501,7 @@ function viewTeacherForm(existing){teacherMount(w=>{
   const nameInp=mkText('이름','name','예) 김선생',existing&&existing.name);
   const academyInp=mkText('학원','academy','예) 아이콘 학원 (한 학원만 쓰면 비워둬도 돼요)',lockAcademy?(USER.academy||''):(existing&&existing.academy),lockAcademy);
   let adminSel=null,academyAdminSel=null;
-  // 관리자 권한(전체/학원별) 지정은 전체 관리자만 할 수 있어요 — 학원별 관리자 화면에는
-  // 이 체크박스 자체가 안 보여서, 새로 만드는 계정은 항상 "일반 선생님"이에요.
+  // 관리자 권한(전체/학원별) 지정은 전체 관리자만 할 수 있어요 — 학원별 관리자 화면에는 이 체크박스 자체가 안 보여서, 새로 만드는 계정은 항상 "일반 선생님"이에요.
   if(USER.isAdmin){
     const roleWrap=el('div');roleWrap.style.cssText='display:flex;flex-direction:column;gap:8px';
     roleWrap.appendChild(el('div','hint','관리자 권한'));
@@ -7197,18 +6556,9 @@ function viewTeacherForm(existing){teacherMount(w=>{
   };
 });}
 
-/* 학생을 누르면 예전엔 그 학생의 제출물을 평평한 목록으로 보여줬는데,
-   이제는 학생이 실제로 보는 홈 화면(레벨·트랙·챕터 구조)을 그대로 보여주고,
-   그 안에서 컨텐츠 하나를 누르면 그 컨텐츠에 대한 제출물이 보이도록 바꿨어요.
-   (TEACHER_PREVIEW를 세팅하고 viewHome()을 그대로 재사용해요.) */
-/** afterLoad를 안 주면(보통의 경우) 기존처럼 학생 홈 화면(viewHome)을 보여줘요. afterLoad를 주면
- *  (새로고침 복원용) 데이터를 다 받아온 뒤 그 콜백을 대신 실행해요 — 예를 들어 새로고침 전에 보고
- *  있던 특정 제출물 상세 화면으로 바로 들어가는 데 써요. */
+/* afterLoad를 안 주면(보통의 경우) 기존처럼 학생 홈 화면(viewHome)을 보여줘요. */
 function viewTeacherStudent(studentId,studentName,afterLoad){
   saveTeacherNav(studentId,studentName);
-  // "불러오는 중…" 문구를 화면 전체에 띄웠다가 곧바로 학생 홈 화면으로 바뀌는 게 계속 반복되면서
-  // 깜빡이는 느낌이 나서(특히 새로고침 직후 boot()의 로딩 문구 바로 뒤에 또 떴었어요), 이 화면은
-  // 그냥 이전 화면을 그대로 둔 채 조용히 데이터만 받아온 뒤 한 번에 바꿔요.
   (async()=>{
     let subs=[],ctx='';
     try{
@@ -7220,27 +6570,17 @@ function viewTeacherStudent(studentId,studentName,afterLoad){
       }
       if(data&&data.ok)subs=overlayRoster_(data.submissions||[]);
     }catch(e){}
-    // 수행평가/기사/이야기처럼 target_school·target_grade·target_class로 공개 대상이 제한된 컨텐츠는
-    // "지금 로그인한 사용자(선생님)"가 아니라 "미리보기 중인 그 학생" 기준으로 보여야 해요. 학생계정
-    // 목록(ROSTER)에서 이 학생의 학교/학년/반을 찾아두고(제출 기록이 하나도 없어도 확인 가능하도록),
-    // 혹시 못 찾으면 제출 기록의 값으로 대신해요. visibleToUser()가 이 값을 사용해요.
     const acct=(ROSTER||[]).find(r=>String(r.id)===String(studentId));
     const first=subs[0];
     const pSchool=(acct&&acct.school)||(first&&first.school)||'';
     const pGrade=(acct&&acct.schoolGrade)||(first&&first.schoolGrade)||'';
     const pCls=(acct&&acct.cls)||(first&&first.cls)||'';
-    // ⚠️ curLevel(L1/L2/L3)을 이 학생 기준으로 안 맞춰주면, 선생님이 방금 전까지 보고 있던 다른
-    // 학생·자기 화면의 레벨이 그대로 남아있어서, 이 학생이 실제로 낸 글(다른 레벨의 Story/Pattern
-    // Drill 등)과 화면에 뜨는 목록(엉뚱한 레벨)이 안 맞아 "학습 안 한 것"처럼 보이는 문제가 있었어요
-    // (예: Cain의 Story Writing 글이 분명 제출됐는데도 안 보이던 문제). applyClassLevel로 이 학생의
-    // 반(cls)에 등록된 레벨로 먼저 맞춰줘요.
     applyClassLevel(pCls);
     TEACHER_PREVIEW={studentId,studentName,subs,ctx,school:pSchool,schoolGrade:pGrade,cls:pCls};
     if(afterLoad){ afterLoad(subs); } else { viewHome(); }
   })();
 }
-/** 새로고침 복원 전용 — 학생 홈이 아니라, 새로고침 전에 보고 있던 그 제출물의 첨삭 화면까지
- *  바로 들어가요. subId로 못 찾으면(글이 삭제됐거나 형식이 안 맞으면) 그냥 학생 홈으로 대신 가요. */
+/* 새로고침 복원 전용 — 학생 홈이 아니라, 새로고침 전에 보고 있던 그 제출물의 첨삭 화면까지 바로 들어가요. */
 function restoreTeacherSubmissionDetail(studentId,studentName,subId){
   viewTeacherStudent(studentId,studentName,(subs)=>{
     const target=(subs||[]).find(s=>s.subId===subId);
@@ -7250,9 +6590,6 @@ function restoreTeacherSubmissionDetail(studentId,studentName,subId){
   });
 }
 
-/* 선생님이 학생 홈 화면(TEACHER_PREVIEW)에서 컨텐츠 하나를 눌렀을 때 보여주는 화면.
-   matches가 비어있으면 "아직 제출 안 함" 안내만, 있으면 가장 최근 제출물의 상세 화면으로
-   바로 들어가고(같은 컨텐츠를 여러 번 냈으면 상세 화면 안에서 "이전 제출 보기"로 넘나들 수 있어요). */
 function viewTeacherContentSubmissions(title,matches,backFn){
   const back=backFn||viewHome;
   if(!matches||!matches.length){
@@ -7268,10 +6605,8 @@ function viewTeacherContentSubmissions(title,matches,backFn){
   viewTeacherSubmissionDetail(matches[0],studentId,studentName,matches,back);
 }
 
-/* 학생 목록에서 제출물 하나를 골랐을 때 보여주는 상세 화면 — 글 전체, 문장별 코멘트,
-   AI 첨삭, 종합 의견 저장까지 여기서 다 해요. */
-/** AI 첨삭 전체 총평 박스를 그리는데, "✏️ 수정" 버튼을 누르면 textarea로 바뀌어서
- *  선생님이 내용을 직접 고쳐 쓰고 저장할 수 있어요(문장별 첨삭은 그대로 두고 총평만 덮어써요). */
+/* 학생 목록에서 제출물 하나를 골랐을 때 보여주는 상세 화면 — 글 전체, 문장별 코멘트, AI 첨삭, 종합 의견 저장까지 여기서 다 해요. */
+/* AI 첨삭 전체 총평 박스를 그리는데, "✏️ 수정" 버튼을 누르면 textarea로 바뀌어서 선생님이 내용을 직접 고쳐 쓰고 저장할 수 있어요(문장별 첨삭은 그대로 두고 총평만 덮어써요). */
 function mountAiOverallBox(card,beforeNode,boxStyle,overallText,s,provider,fbObj){
   const box=el('div');box.style.cssText=boxStyle;
   const showView=()=>{
@@ -7355,8 +6690,7 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
       }catch(e){mvGo.disabled=false;mvMsg.className='fx no';mvMsg.textContent='옮기지 못했어요: '+e.message+' (서버 업데이트가 배포됐는지 확인해 주세요)';}
     };
   }
-  // 같은 컨텐츠를 여러 번 제출한 경우, 지금 보는 것 말고 다른 제출물도 눌러서 볼 수 있게
-  // "이전 제출 보기" 토글을 보여줘요. (siblings는 최신순으로 정렬돼 있어요.)
+  // 같은 컨텐츠를 여러 번 제출한 경우, 지금 보는 것 말고 다른 제출물도 눌러서 볼 수 있게 "이전 제출 보기" 토글을 보여줘요.
   if(siblings&&siblings.length>1){
     const others=siblings.filter(x=>x!==s);
     const togWrap=el('div');togWrap.style.cssText='margin-top:10px';
@@ -7379,16 +6713,10 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
       card.style.cssText='border:1px solid rgba(0,0,0,.08);border-radius:14px;padding:16px;margin-top:14px;background:#fff';
       card.innerHTML='<div style="color:#6b7684;font-size:13px">점수: '+(s.total||'-')+(s.grade?(' · '+s.grade+'등급'):'')+'</div>';
       w.appendChild(card);
-      // 원본 글(Re-Writing 자체가 아니고, 첨삭을 받아서 다시 쓸 수 있는 글)이면, 같은 컨텐츠의 다른
-      // 제출물(siblings — teacherPreviewSubsFor가 Re-Writing도 같은 제목으로 이미 함께 묶어줘요) 중에
-      // type이 'Re-Writing'인 게 있는지 확인해서, 그 학생이 이 글로 다시쓰기를 했는지 배지로 바로 보여줘요.
       if(submissionTypeLabel(s)!=='Re-Writing'){
         const rewriteEligible=!!(s.text&&s.text.trim()&&(s.aiFeedback||s.aiFeedbackGpt));
         const rewriteDone=(siblings||[]).some(x=>submissionTypeLabel(x)==='Re-Writing');
         if(rewriteEligible||rewriteDone){
-          // 예전엔 이 배지가 그냥 글자만 있는 <div>라서, "Re-Writing 완료함"이라고는 뜨는데 정작 그
-          // 다시 쓴 글이 어디 있는지 갈 방법이 없었어요(직접 "🕓 이전 제출 보기"를 펼쳐서 찾아야 했어요).
-          // 완료된 경우엔 눌러서 바로 그 Re-Writing 제출물 상세로 이동하게 버튼으로 바꿨어요.
           const rewriteSubs=(siblings||[]).filter(x=>submissionTypeLabel(x)==='Re-Writing').sort((a,b)=>String(b.datetime||'').localeCompare(String(a.datetime||'')));
           const rwBadge=el(rewriteDone?'button':'div');
           if(rewriteDone)rwBadge.type='button';
@@ -7420,10 +6748,6 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
         const gpResultBox=el('div');
         gpResultBox.innerHTML=grammarPracticeHtml(s);
         gpWrap.appendChild(gpResultBox);
-        // "🤖 문법 연습 AI 검토" 버튼은 선생님 전용이에요 — 이 상세 화면 자체가 선생님만 들어오는
-        // 화면이지만, 혹시 모를 상황(예: 테스트계정)까지 대비해 한 번 더 역할을 확인해서, 학생 계정
-        // 흐름에서는 이 화면에 들어오더라도 절대 이 버튼이 안 보이게 해요. 서버(generateGrammarFeedbackNow)
-        // 에서도 role이 teacher가 아니면 거부해서, 화면에 버튼이 없어도 요청 자체를 막아요.
         if(USER.role==='teacher'){
           const gpBtn=el('button','btn ghost',s.grammarFeedback?'🤖 문법 연습 AI 검토 다시하기':'🤖 문법 연습 AI 검토');
           gpBtn.type='button';gpBtn.style.cssText='padding:6px 12px;font-size:13px;margin-top:8px';
@@ -7456,8 +6780,6 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
       const sentInputs=[];
       if(submissionTypeLabel(s)==='Re-Writing'){
         // Re-Writing 제출물 자체엔 보통 첨삭(틀린 부분)이 안 남아있어요 — 그 첨삭은 원본 글에 달려있어요.
-        // 그래서 여긴 "문장별 코멘트 남기기" 편집 UI 대신, 인쇄 리포트(printSubmissionReport)와 똑같은
-        // "처음 쓴 글(지적된 부분) → 고쳐 쓴 최종 글" 비교 레이아웃을 화면에도 그대로 보여줘요.
         let original=null;
         if(siblings&&siblings.length){
           const key=s.point||s.chapter||'';
@@ -7502,8 +6824,7 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
             const aiHtml=renderAiSentenceBlock(aiEntry,'선생님 첨삭','#4338ca');
             if(aiHtml){const aiBox=el('div');aiBox.innerHTML=aiHtml;row.appendChild(aiBox);}
           } else {
-            // AI가 이 문장에 첨삭을 만들어뒀으면 고칠 수 있고, 없어도(또는 AI 첨삭 자체가 아직 없어도)
-            // "✏️ 첨삭 추가"로 선생님이 직접 틀린 부분 → 고친 부분을 처음부터 남길 수 있어요.
+            // AI가 이 문장에 첨삭을 만들어뒀으면 고칠 수 있고, 없어도(또는 AI 첨삭 자체가 아직 없어도) "✏️ 첨삭 추가"로 선생님이 직접 틀린 부분 → 고친 부분을 처음부터 남길 수 있어요.
             mountEditableAiSentenceBlock(row,aiEntry||null,'claude',i,aifb,'#4338ca',s);
           }
           if(aiEntryGpt&&typeof aiEntryGpt==='object'){
@@ -7578,9 +6899,6 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
             const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});
             let data=null;try{data=await res.json();}catch(e){}
             if(!data||!data.ok)throw new Error((data&&data.error)||'AI 첨삭 생성에 실패했어요.');
-            // 예전엔 여기서 총평 박스만 손으로 끼워넣고 "새로고침해서 문장별 첨삭 보세요"라고 안내했는데,
-            // 그러지 말고 s(제출물 객체, siblings 안의 것과 같은 참조라서 여기서 바로 갱신해도 안전해요)에
-            // 새 첨삭을 반영한 뒤 이 상세 화면 자체를 다시 그려서, 문장별 첨삭까지 클릭 한 번으로 바로 보이게 해요.
             s.aiFeedback=data.aiFeedback||s.aiFeedback;
             if(data.aiFeedbackReview!==undefined)s.aiFeedbackReview=data.aiFeedbackReview;
             if(data.aiFeedbackGpt)s.aiFeedbackGpt=data.aiFeedbackGpt;
@@ -7611,8 +6929,6 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
         }catch(e){fx.className='fx no';fx.textContent='저장하지 못했어요. 인터넷 연결을 확인하세요.';}
         saveBtn.disabled=false;saveBtn.textContent=prev;
       };
-      // 학생이 첨삭을 이미 받았거나(Re-Writing 포함) 제출 형식이 예전 것이라 학생 스스로는 못 고치는
-      // 글도, 선생님 권한으로는 오타·내용을 직접 고쳐 쓸 수 있게 해요(첨삭·AI 첨삭은 그대로 남아있어요).
       if(s.text){
         const teditWrap=el('div');teditWrap.style.cssText='margin-top:18px;padding-top:14px;border-top:1px dashed rgba(0,0,0,.1)';
         const teditBtn=el('button','btn ghost','✏️ 학생 글 수정 (선생님 권한)');teditBtn.type='button';teditBtn.style.cssText='padding:5px 12px;font-size:12px';
@@ -7645,10 +6961,6 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
         teditWrap.appendChild(teditBtn);teditWrap.appendChild(teditBody);
         card.appendChild(teditWrap);
       }
-      // 학교 성적표 스타일(Title/Class Level/Writing Level + 평가영역 그래프)의 리포트 섹션은 이제
-      // 점수만 있으면 자동으로 채워져서 나와요(선생님이 따로 입력 안 해도 돼요) — 여기 입력창은 자동으로
-      // 매겨진 값이 마음에 안 들 때 "직접 조정해서 고정해두고 싶을 때만" 쓰는 선택 기능이에요. 저장하면
-      // 그 뒤로는 자동 계산 대신 여기서 입력한 값이 리포트에 계속 쓰여요.
       (()=>{
         const savedRb=parseRubricEval(s.rubric);
         const autoRb=autoComputeRubric(s);
@@ -7660,8 +6972,7 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
         const mkField=(label,slug,val)=>{const w=el('div');w.style.marginTop='8px';w.appendChild(el('div','fl',label));const inp=el('input','in rubric-'+slug);inp.type='text';inp.value=val||'';inp.style.cssText='font-size:13px;padding:6px 8px';w.appendChild(inp);rubBody.appendChild(w);return inp;};
         const clInput=mkField('Class Level','class-level',rb&&rb.classLevel);
         const wlInput=mkField('Writing Level','writing-level',rb&&rb.writingLevel);
-        // 등급 선택칸은 처음부터 빈 칸("(선택)")이 아니라 만점(A)이 기본으로 골라져 있게 해서, 선생님이
-        // 감점할 부분만 낮추면 되게 했어요(모든 학생이 매번 만점부터 하나하나 고를 필요 없게).
+        // 등급 선택칸은 처음부터 빈 칸("(선택)")이 아니라 만점(A)이 기본으로 골라져 있게 해서, 선생님이 감점할 부분만 낮추면 되게 했어요(모든 학생이 매번 만점부터 하나하나 고를 필요 없게).
         const mkGradeSel=(label,val)=>{const w=el('div');w.style.marginTop='8px';w.appendChild(el('div','fl',label+' (과제완성/형식 — A~E, 기본 만점 A)'));const sel=document.createElement('select');sel.className='in';sel.style.cssText='font-size:13px;padding:6px 8px';['A','B','C','D','E'].forEach(g=>{const o=document.createElement('option');o.value=g;o.textContent=g;sel.appendChild(o);});sel.value=val||'A';w.appendChild(sel);rubBody.appendChild(w);return sel;};
         const taskSel=mkGradeSel('과제완성',(rb&&rb.taskGrade)||'A');taskSel.classList.add('rubric-task-grade');
         const fmtSel=mkGradeSel('형식',(rb&&rb.formatGrade)||'A');fmtSel.classList.add('rubric-format-grade');
@@ -7734,20 +7045,12 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
   (P.arrange||[]).forEach(x=>{if(x)x._graded=false;});(P.compose||[]).forEach(x=>{if(x)x._graded=false;});
   const drillStart=Date.now();setStudyTimer(drillStart,'⏱ 학습 시간');
   const RES={quiz:{ok:0,tot:P.quiz.length},arrange:{ok:0,tot:P.arrange.length},compose:{ok:0,tot:P.compose.length},wrong:[],all:[],taskDone:false,taskText:'',startTime:drillStart,finishTime:null};
-  // "조건 영작(Task)" 글쓰기 칸도 다른 글쓰기 화면들처럼 임시저장이 되도록, 제출할 때 쓰는 chapter/point(P.id/P.title)와
-  // 똑같은 값으로 임시저장을 걸어둬요 — 그래야 실제로 제출했을 때 서버가 이 임시저장 내용을 자동으로 지워줘요.
   const DRAFT_CHAPTER=P.id,DRAFT_POINT=P.title;
-  // 글쓰기(조건 영작) 말고, 개념퀴즈·단어배열·영작 학습 중간 진행 상황도 저장해요. 실제로 입력한 문장 내용까지
-  // 전부 저장하진 않고(그건 더 무거워요), "몇 번까지 풀었고 그중 몇 개를 맞았는지"만 가볍게 저장해서, 새로고침해도
-  // 이미 푼 문제는 다시 안 풀고 이어서 진행할 수 있게 해요.
-  // (예전 버전은 이 진행 상황을 서버에서 불러올 때까지 화면 자체를 안 그리고 기다렸는데, 그동안 로딩이 느려
-  //  보이는 문제가 있었어요. 이제는 화면을 먼저 즉시 그리고, 진행 상황은 뒤에서 조용히 불러와서 필요하면
-  //  그때 가서 이어서 풀 위치로 슬쩍 이동시켜요 — 첫 화면이 다시 예전처럼 바로 나타나요.)
+  // 글쓰기(조건 영작) 말고, 개념퀴즈·단어배열·영작 학습 중간 진행 상황도 저장해요.
   const PROGRESS_CHAPTER='진행상황::'+P.id,PROGRESS_POINT=P.title;
   const progress={quizCorrect:[],arrangeCorrect:[],composeCorrect:[]};
   const saveProgressNow=()=>saveDraftNow(PROGRESS_CHAPTER,PROGRESS_POINT,progress);
   // "처음부터 다시 시작" — 이어하기 위치(진행 상황 임시저장)를 비우고, 이 유닛을 퀴즈 첫 문제부터 다시 풀어요.
-  // 이미 제출한 글(제출 기록)은 지우지 않아요.
   const restartDrill=()=>{
     if(!confirm('처음부터 다시 풀까요?\n지금까지 푼 위치(이어하기 기록)는 지워지지만, 이미 제출한 글은 그대로 남아요.'))return;
     saveDraftNow(PROGRESS_CHAPTER,PROGRESS_POINT,{quizCorrect:[],arrangeCorrect:[],composeCorrect:[]});
@@ -7766,13 +7069,6 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
     b.appendChild(el('h1','title',P.title));
     const piImgs=renderImages(P.images);if(piImgs)b.appendChild(piImgs);
     const p=el('div','lead');const note=el('div','notebox',P.explain.note);
-    // ⚠️ parseExplainPartsText가 "텍스트: " 줄은 {t:''}(빈 문자열)로도 만들 수 있는데, 예전엔
-    // `if(seg.t)`만 보고 빈 문자열이면 "텍스트가 아니다"로 오판해서 노란 키워드 박스로 잘못
-    // 그렸어요 — 그러면 seg.k/seg.n이 둘 다 없는(undefined) 빈 노란 박스가 생기고, 눌러도
-    // "undefined — undefined"처럼 설명이 공백으로 보였어요(선생님이 "일부 내용이 노란색인데
-    // 공백"이라고 하신 증상이 이거였어요). 이제 이 세그먼트가 애초에 "텍스트" 줄이었는지를
-    // 먼저 확인하고(속성 t가 있으면 텍스트 줄), 키워드·설명이 둘 다 비어있는 줄은 아예
-    // 건너뛰어서 빈 노란 박스 자체가 생기지 않게 했어요.
     P.explain.lead.forEach(seg=>{
       if('t' in seg){ if(seg.t)p.appendChild(document.createTextNode(seg.t)); return; }
       if(!seg.k&&!seg.n)return;
@@ -7843,9 +7139,6 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
       fx.innerHTML=correct?(byAi?'정답이에요! 모범답안과 표현은 달라도 문법과 뜻이 맞아요. (Enter=다음)<br><span style="font-weight:500">모범답안: '+escH(it.a)+'</span>':'정답이에요! (Enter=다음)')
         :('아쉬워요(대소문자·문장부호·띄어쓰기도 정확해야 해요).'+(aiReason?' '+escH(aiReason):'')+' 모범답안: <b>'+it.a+'</b> (오답노트에 담겨요)');checked=true;pending=false;
       if(!it._graded){it._graded=true;if(correct)RES.compose.ok++;else RES.wrong.push({type:'영작',ko:it.k,a:it.a,user:inp.value,h:it.h||'',point:P.title||''});RES.all.push({type:'영작',ko:it.k,a:it.a,user:inp.value,correct:correct});progress.composeCorrect.push(correct);saveProgressNow();}};
-    // 글자 그대로(normStrict) 똑같으면 바로 정답 처리하고(빠르고 공짜), 다를 때만(=애매할 때만) AI한테
-    // "표현이 달라도 뜻이 같은지" 한 번 더 물어봐요 — 정확히 같은 답이 아니어도 같은 뜻으로 쓰인 단어면
-    // 맞게 인정해달라는 요청으로 추가했어요.
     const check=async()=>{
       if(pending)return;
       const typed=inp.value;
@@ -7875,15 +7168,6 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
     dictLeft.appendChild(buildDictPanel());dictWrap.appendChild(dictLeft);dictWrap.appendChild(right);b.appendChild(dictWrap);
     const ta=addWordCount(el('textarea','in'));ta.placeholder='여기에 영어로 써요.';right.appendChild(ta);
     const wcEl=el('div','hint');wcEl.style.cssText='margin:4px 0 2px;font-size:13px';right.appendChild(wcEl);
-    // "조건 영작"은 개별 문법 포인트마다 다른 조건(문법 사용 등) 말고도, Pattern Drill 전체에 공통으로
-    // 적용되는 최소 분량 조건(전체 단어 수·전체 문장 수)이 항상 함께 붙어요 — 선생님이 매번 "과제 조건"에
-    // 분량 조건을 직접 추가하지 않아도 자동으로 붙게요. 기준 숫자는 이 코드에 직접 넣지 않고, 스프레드시트
-    // '설정' 탭의 PATTERN_DRILL_MIN_WORDS·PATTERN_DRILL_MIN_SENTENCES 값을 그대로 읽어와요(DRILL_MIN_WORDS·
-    // DRILL_MIN_SENTENCES는 loadLiveContent()에서 채워져요) — 숫자를 바꾸고 싶으면 코드 수정 없이 그 탭의
-    // 값만 고치면 돼요. 다만 이 조건들도(다른 조건들과 마찬가지로) 화면에 충족 여부만 보여줄 뿐 제출
-    // 자체를 막지는 않아요 — 분량이 부족해도 학생은 언제든 제출할 수 있어요.
-    // 문장 수 기준은 '전체 문장 수 10개 이상' 하나로 통일하고(문제마다 따로 붙은 '문장 N개 이상'이 겹쳐 나오던 것을 없애요),
-    // 아이들이 어려워해서 '문장마다 단어 7개 이상' 같은 문장당 단어 수 조건은 뺐어요(서버에서 받아온 컨텐츠에 들어 있어도 걸러요).
     const DRILL_SENT_NEED=Math.max(10,DRILL_MIN_SENTENCES);
     const drillConds=(P.task.conds||[]).filter(cn=>!/문장\s*마다\s*단어\s*\d+\s*개\s*이상/.test(String(cn.label||''))&&!/^\s*(?:전체\s*)?문장(?:\s*수)?\s*\d+\s*(?:개|문장)\s*이상\s*$/.test(String(cn.label||''))).map(cn=>({label:cn.label,test:testWithContractions(cn.test)})).concat([
       {label:'전체 단어 수 '+DRILL_MIN_WORDS+'단어 이상',test:t=>countWords(t)>=DRILL_MIN_WORDS},
@@ -7912,8 +7196,6 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
         ta.value=found.obj.draft;checkConds();bannerSlot.appendChild(draftBanner(found.savedAt));
       }
     })();
-    // 같은 챕터의 다른 유닛으로, 목록 화면을 거치지 않고 바로 넘나들 수 있게 "이전/다음 문제"
-    // 버튼을 붙여요(완료한 유닛을 눌렀을 때 이 화면으로 바로 들어오는 review 모드에서 특히 유용해요).
     if(opts.chapterPoints&&opts.chapterPoints.length>1&&opts.pointIndex!=null&&opts.pointIndex>=0){
       const pts=opts.chapterPoints,curI=opts.pointIndex;
       const prevPt=pts[curI-1],nextPt=pts[curI+1];
@@ -7935,17 +7217,12 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
   },{collect(){},focus:'textarea'});
   // 레포트 + 제출
   slideAdd(b=>{buildReport(b,P,RES,()=>{
-    // 제출을 완료하면(다음 번에 이 유닛을 다시 열었을 때 방금 끝낸 이전 회차 진행 상황이 남아있지 않도록)
-    // 진행 상황 임시저장 기록을 비워둬요.
+    // 제출을 완료하면(다음 번에 이 유닛을 다시 열었을 때 방금 끝낸 이전 회차 진행 상황이 남아있지 않도록) 진행 상황 임시저장 기록을 비워둬요.
     saveDraftNow(PROGRESS_CHAPTER,PROGRESS_POINT,{quizCorrect:[],arrangeCorrect:[],composeCorrect:[]});
   },opts.review);},{onEnter(){if(!RES.finishTime){RES.finishTime=Date.now();}freezeStudyTimer();}});
   deckStart();
   if(opts.review&&!opts.restart){
-    // 이미 제출을 마친 유닛을 다시 눌렀을 때예요 — 퀴즈·배열·영작을 처음부터 다시 풀게 하지 않고,
-    // 서버에 저장된 마지막 제출물을 그대로 불러와서 "조건 영작" 글쓰기 화면으로 바로 건너뛰어요.
-    // (redoAnchor 슬라이드는 한 번도 거치지 않으니 buildRedo가 실행되지 않아서, 슬라이드 배열에
-    // 오답 다시풀기 문항이 끼어들지 않아요 — 그래서 badge.purple로 찾은 위치 바로 다음이 항상
-    // "조건 영작" 슬라이드예요.)
+    // 이미 제출을 마친 유닛을 다시 눌렀을 때예요 — 퀴즈·배열·영작을 처음부터 다시 풀게 하지 않고, 서버에 저장된 마지막 제출물을 그대로 불러와서 "조건 영작" 글쓰기 화면으로 바로 건너뛰어요.
     (async()=>{
       let sub=null;
       try{
@@ -7977,7 +7254,6 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
     return;
   }
   // 이전에 풀다 만 진행 상황이 있으면, 이미 푼 문제는 다시 안 보여주고 이어서 풀 수 있는 위치로 바로 이동해요.
-  // 화면은 이미 위 deckStart()로 즉시 그려졌고, 이 조회는 그 뒤에서 조용히 진행돼요(화면을 막지 않음).
   (async()=>{
     if(opts.restart)return; // 처음부터 다시 시작한 경우엔 저장된 진행 상황을 불러오지 않아요.
     const foundProgress=await fetchDraft(PROGRESS_CHAPTER,PROGRESS_POINT);
@@ -7991,21 +7267,15 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
     RES.compose.ok=progress.composeCorrect.filter(Boolean).length;
     progress.arrangeCorrect.forEach((ok,i)=>{if(P.arrange[i]){P.arrange[i]._graded=true;if(!ok)RES.wrong.push({type:'배열',ko:P.arrange[i].ko,a:P.arrange[i].a,user:''});}});
     progress.composeCorrect.forEach((ok,i)=>{if(P.compose[i]){P.compose[i]._graded=true;if(!ok)RES.wrong.push({type:'영작',ko:P.compose[i].k,a:P.compose[i].a,user:''});}});
-    // 설명 화면의 "노란 부분 다 눌러야 다음으로" 잠금 때문에 평소 deckShow로는 앞으로 못 넘어가서,
-    // 이 최초 1회 이동만 그 잠금을 건너뛰고 직접 위치를 옮겨요. 이미 학생이 직접 다른 슬라이드로 넘어갔다면
-    // (idx>0) 화면을 되돌리면 오히려 혼란스러우니 건드리지 않아요.
+    // 설명 화면의 "노란 부분 다 눌러야 다음으로" 잠금 때문에 평소 deckShow로는 앞으로 못 넘어가서, 이 최초 1회 이동만 그 잠금을 건너뛰고 직접 위치를 옮겨요.
     const Q=P.quiz.length,A=P.arrange.length,C=P.compose.length;
     const doneQ=progress.quizCorrect.length,doneA=progress.arrangeCorrect.length,doneC=progress.composeCorrect.length;
-    // 퀴즈·배열·영작을 모두 끝냈으면 "조건 영작(글쓰기)" 슬라이드로 바로 가요. 오답 다시풀기 슬라이드는 거기
-    // 도달해야 만들어지는데 이어하기에선 건너뛰므로, "오답 앵커" 바로 다음이 항상 글쓰기 슬라이드예요.
+    // 퀴즈·배열·영작을 모두 끝냈으면 "조건 영작(글쓰기)" 슬라이드로 바로 가요.
     const anchorI=slides.findIndex(s=>s._box&&s._box.querySelector('.badge.purple'));
     let resumeIdx=anchorI>=0?anchorI+1:1+Q+A+C;
     if(doneQ<Q)resumeIdx=1+doneQ;
     else if(doneA<A)resumeIdx=1+Q+doneA;
     else if(doneC<C)resumeIdx=1+Q+A+doneC;
-    // 예전엔 "idx>0이면(=학생이 이미 설명 슬라이드를 넘겼으면) 이어하기를 포기"했는데, 서버가 느려서(처음 켜질 때
-    // 몇 초 걸려요) 그 사이 학생이 다음으로 넘어가 버리면 이어하기가 통째로 안 되는 게 문제였어요. 이제는 이번
-    // 접속에서 아직 아무 문제도 안 풀었고, 현재 위치가 이어할 위치보다 앞이면 그 위치로 옮겨줘요.
     if(idx>0&&(RES.all.length>0||idx>=resumeIdx))return;
     if(resumeIdx>0&&resumeIdx<slides.length){
       const cur=slides[idx];if(cur)cur.classList.remove('active');
@@ -8019,8 +7289,7 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
   })();
 }
 
-/** 영작 채점(Haiku): 모범답안과 글자가 달라도, 한국어 뜻을 전달하고 문법이 맞고 주어진 조건(단어 힌트·문법 포인트)을 지키면 정답이에요.
- *  서버(checkComposeAnswerAI)가 실패하면 오답으로 처리해요(학생은 오답노트에서 다시 풀 수 있어요). */
+/* 영작 채점(Haiku): 모범답안과 글자가 달라도, 한국어 뜻을 전달하고 문법이 맞고 주어진 조건(단어 힌트·문법 포인트)을 지키면 정답이에요. */
 async function composeAiCheck_(korean,modelAnswer,typed,hint,grammarPoint){
   try{
     const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'checkComposeAnswerAI',studentId:USER.id,korean,modelAnswer,studentAnswer:typed,hint:hint||'',grammarPoint:grammarPoint||''})});
@@ -8055,14 +7324,6 @@ function buildRedo(RES){ // insert redo slides right after the redo anchor (befo
     inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();check();}});
     slides.splice(insertAt++,0,s);stage.appendChild(s);});
 }
-
-function calcScore(P,RES){
-  const q=RES.quiz,ar=RES.arrange,co=RES.compose;
-  const total=q.tot+ar.tot+co.tot;const got=q.ok+ar.ok+co.ok;
-  const score=Math.round((got + (RES.taskDone? maxTaskBonus(total):0)) / (total) *100);
-  return {got,total,score:Math.min(100,Math.round(got/total*100))};
-}
-function maxTaskBonus(){return 0;}
 
 function buildReport(b,P,RES,onSubmitted,reviewMode){
   b.innerHTML='';b.appendChild(el('span','badge green','성적 레포트'));
@@ -8135,15 +7396,6 @@ const HBCONN=[
  {en:'Finally',ko:['마지막으로','끝으로','마침내']},
  {en:'In conclusion',ko:['결론적으로','결론적으로말하면','결론적']}
 ];
-/* 다양한 부연설명(뒷받침 설명) 표현 — 매 에세이마다 안내 */
-const DETAILEXPR=[
- {en:'It is because ~',ko:'왜냐하면 ~ 때문이다'},{en:'This is because ~',ko:'이것은 ~ 때문이다'},
- {en:'The reason is that ~',ko:'그 이유는 ~이다'},{en:'For example, ~',ko:'예를 들어, ~'},
- {en:'For instance, ~',ko:'예를 들면, ~'},{en:'In other words, ~',ko:'다시 말해, ~'},
- {en:'In fact, ~',ko:'사실은, ~'},{en:'That is why ~',ko:'그래서 ~이다'},
- {en:'As a result, ~',ko:'그 결과, ~'},{en:'This helps me ~',ko:'이것은 내가 ~하는 데 도움이 된다'},
- {en:'Thanks to this, ~',ko:'이 덕분에, ~'},{en:'What I mean is ~',ko:'내 말은 ~라는 것이다'}
-];
 /* 글쓰기 표현 은행 (의견·주장 글 5단계) */
 const EXPRBANK=[
  {cat:'① 나의 주장·서론 시작하기',items:[
@@ -8197,7 +7449,6 @@ function gradeHb(text,topic){const t=(text||'').trim();const parts=t.split(/[.?!
   return {R,total,grade,band,n};}
 
 function hbIo(inp){const d=el('div','hb-io');d.appendChild(inp);return d;}
-function hbSub(txt){const d=el('div','hbd');d.style.fontWeight='800';d.style.marginTop='9px';d.textContent=txt;return d;}
 function exprRow(e){const r=el('div','expr');r.innerHTML='<span class="en">'+e.en+'</span><span class="ko">'+e.ko+'</span>';return r;}
 function buildExprBankBody(box,topic){
   const t1=el('div','fl','주제 표현 ('+topic.expressions.length+'가지)');t1.style.marginTop='6px';box.appendChild(t1);
@@ -8222,8 +7473,7 @@ function openExprModal(topic){
   overlay.appendChild(box);document.body.appendChild(overlay);
   document.addEventListener('keydown',exprModalEsc);
 }
-/* 표현 은행 모달과 같은 팝업 틀인데, 제목·내용을 자유롭게 넣을 수 있는 범용 버전이에요(예: 수행평가의
-   "글의 뼈대 잡기"를 글쓰기 화면에서도 버튼 눌러 다시 열어볼 수 있게 할 때 씀). */
+/* 표현 은행 모달과 같은 팝업 틀인데, 제목·내용을 자유롭게 넣을 수 있는 범용 버전이에요(예: 수행평가의 "글의 뼈대 잡기"를 글쓰기 화면에서도 버튼 눌러 다시 열어볼 수 있게 할 때 씀). */
 function closeGenericModal(){const m=document.getElementById('genModal');if(m)m.remove();document.removeEventListener('keydown',genericModalEsc);}
 function genericModalEsc(e){if(e.key==='Escape')closeGenericModal();}
 function openGenericModal(title,buildBody){
@@ -8333,8 +7583,6 @@ function runParagraph(topic){setWide(true);deckInit();
     b.appendChild(btnRow5);
     const bannerSlot=el('div');b.appendChild(bannerSlot);
     const wrap=el('div','writer');const left=el('div','wleft');const right=el('div','wright');
-    // 이 화면은 이미 왼쪽(글쓰기)·오른쪽(브레인스토밍 참고자료) 2단이라, 사전은 버튼으로 따로 열지
-    // 않고 왼쪽 칸 맨 위에 기본으로 붙여요(Re-Writing 제외 요청에 따라 다른 글쓰기 화면들도 동일).
     left.appendChild(buildDictPanel());
     const ta=addWordCount(el('textarea','in'));ta.style.minHeight='260px';ta.placeholder=topic.sample[0].en+' First, ... It is because ...';left.appendChild(ta);
     draftTaRef=ta;
@@ -8347,10 +7595,6 @@ function runParagraph(topic){setWide(true);deckInit();
     const PARA_MIN_WORDS=200;
     const conds=[{label:'문장 10개 이상',test:t=>sc(t)>=10},{label:'전체 '+PARA_MIN_WORDS+'단어 이상',test:t=>countWords(t)>=PARA_MIN_WORDS},{label:'연결어(First/Second/Also/However…) 사용',test:t=>HBCONNRE.test(t)},{label:'부연설명 표현(because / For example / As a result 등) 사용',test:t=>HBDETAILRE.test(t)},{label:topic.grammarLabel,test:t=>gtest.test(t)},{label:'마무리 표현(In conclusion / I hope / I wish…)',test:t=>HBCONCLRE.test(t)}];
     const ul=el('ul','conds');conds.forEach(cn=>{const li=el('li',null,'<span class="mk">·</span>'+cn.label);li._c=cn;ul.appendChild(li);});left.appendChild(ul);
-    // ⚠️ 다른 세 글쓰기 화면(조건 영작/요약문/주제 글쓰기)은 입력할 때마다(input 이벤트) 실시간으로
-    // 조건을 확인하는데, 이 문단 쓰기(Paragraph Writing) 화면만 "조건 확인" 버튼을 눌러야만
-    // 체크되던 버그가 있었어요. 그래서 다른 화면들과 똑같이 checkConds 함수를 만들어서
-    // input 이벤트에도 연결해요 — 버튼은 그대로 두고 눌러도 같은 함수가 실행돼요.
     const checkConds=()=>{ul.querySelectorAll('li').forEach(li=>{const ok=li._c.test(ta.value);li.className=ok?'pass':'fail';li.querySelector('.mk').textContent=ok?'✓':'✕';});ST.draft=ta.value;};
     btn.onclick=checkConds;
     const ref=el('div','ref');right.appendChild(ref);
@@ -8395,10 +7639,6 @@ function runParagraph(topic){setWide(true);deckInit();
     ta.addEventListener('input',()=>{if(ta.value.trim())doAutosavePara();});
     ta.addEventListener('keydown',e=>{if(e.key==='Enter')e.stopPropagation();});
     saveBtn.onclick=()=>{ST.final=ta.value.trim()||ST.draft;saveDraftNow(DRAFT_CHAPTER,DRAFT_POINT,ST);saveMsg.className='fx ok';saveMsg.textContent='저장했어요! 나중에 이어서 쓸 수 있어요.';};
-    // ⚠️ 버그: STEP 7에 한 번 들어오면 그때의 (짧은) 초안이 완성본 칸에 복사되는데, 다시 STEP 6으로 가서 초안을 길게 늘려도
-    // 완성본 칸이 비어 있지 않다는 이유로 옛날 짧은 글이 그대로 남아 제출됐어요(예: 300자 썼는데 3문장만 제출).
-    // 이제 ① 학생이 완성본 칸을 직접 고치지 않았으면 들어올 때마다 최신 초안으로 바꿔 채우고,
-    // ② 직접 고쳤는데 초안이 훨씬 길면 "초안 다시 불러오기" 안내를 보여줘요.
     const staleNote=el('div');staleNote.style.cssText='display:none;margin-top:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:10px;padding:8px 12px;font-size:13px';
     finalRight.insertBefore(staleNote,ta);
     const showStale=()=>{
@@ -8419,9 +7659,6 @@ function runParagraph(topic){setWide(true);deckInit();
   slides[slides.length-1]._collect=function(){this._box._save&&this._box._save();doAutosavePara();};
   // 8) 점수 + 제출
   slideAdd(b=>{b.appendChild(el('span','badge green','STEP 8 · Score & Submit'));b.appendChild(el('h1','title','자동 채점 결과'));
-    // ⚠️ 원래는 여기(Paragraph Writing = "글쓰기")에도 녹음 위젯이 있었는데, 선생님 요청으로
-    // 뺐어요(Re-Writing 화면에만 녹음이 있으면 돼요). rec.el을 안 붙이니 화면엔 안 보이지만,
-    // getAudio()는 항상 null을 주는 안전한 더미로 남겨둬서 아래 제출 코드는 그대로 둘 수 있어요.
     const rec={el:null,getAudio:async()=>null};
     b._paint=()=>{b.querySelectorAll('.rep').forEach(x=>x.remove());const text=ST.final||ST.draft||'';const g=gradeHb(text,topic);ST.score=g;
       const hero=el('div','rep scorehero');hero.innerHTML='<div class="big">'+g.total+'<small>/100</small></div><div class="grade '+g.grade+'">'+g.grade+' 등급</div><div class="hint">'+g.band+'</div>';b.appendChild(hero);
@@ -8506,13 +7743,10 @@ function runArticle(topic){setWide(true);deckInit();
       b.appendChild(grid);
     },{wide:true,wideMax:'1300px'});
   }
-  // 3) 요약문 작성 (실시간 조건 확인 + 왼쪽에 기사 본문을 같이 보여줘요) — 기사 문장을 3단어 이상 그대로 베끼면
-  //    알려주는 조건도 함께 검사해요(붙여넣기는 이미 사이트 전체에서 막혀 있지만, 직접 옮겨 적는 것까지 잡아내기 위해서예요).
   let taskDone=false,taskText='';
   const DRAFT_CHAPTER='Article Reading',DRAFT_POINT=topic.title;
   const ARTICLE_MIN_COPY_WORDS=5;
-  // 기사의 핵심 단어(vocab)는 요약에 반드시 써야 하는 단어라서, 베끼기 검사에서는 아예 빼고 계산해요
-  // (핵심 단어가 우연히 본문과 겹쳐도 베끼기로 잡히지 않도록).
+  // 기사의 핵심 단어(vocab)는 요약에 반드시 써야 하는 단어라서, 베끼기 검사에서는 아예 빼고 계산해요 (핵심 단어가 우연히 본문과 겹쳐도 베끼기로 잡히지 않도록).
   const ARTICLE_COPY_EXCLUDE=new Set();
   (topic.vocab||[]).forEach(v=>{norm(v.en||'').split(' ').filter(Boolean).forEach(w=>ARTICLE_COPY_EXCLUDE.add(w));});
   const allConds=(topic.conds||[]).concat([{
@@ -8609,22 +7843,14 @@ function runExam(topic){deckInit();
   // 1) 주제·조건 확인 후 글쓰기 (실시간 조건 확인)
   let taskDone=false,taskText='';
   const DRAFT_CHAPTER='Performance Assessment',DRAFT_POINT=topic.title;
-  // 자서전 쓰기처럼 브레인스토밍·단계별 뼈대 잡기·문법 연습을 채워둔 수행평가라면, 실제 글쓰기 화면
-  // 전에 참고용 슬라이드를 순서대로(마인드맵 → 뼈대 잡기 → 문법 연습) 먼저 보여줘요. 셋 다 비워둔
-  // (예전 방식) 수행평가는 슬라이드 자체가 안 생기고 예전처럼 바로 글쓰기 화면으로 시작해요.
+  // 자서전 쓰기처럼 브레인스토밍·단계별 뼈대 잡기·문법 연습을 채워둔 수행평가라면, 실제 글쓰기 화면 전에 참고용 슬라이드를 순서대로(마인드맵 → 뼈대 잡기 → 문법 연습) 먼저 보여줘요.
   const mindmapItems=parseMindmapText(topic.mindmapText);
   const tableItems=parseTableText(topic.tableText);
   const hasSide=mindmapItems.length>0||tableItems.length>0;
   const frameItems=parseFrameText(topic.frameText);
   const grammarItems=parseGrammarSwapText(topic.grammarSwapText);
-  // 마인드맵 가지가 여러 개일 때는 칸이 너무 좁아 보이지 않도록, 이 수행평가 화면 전체를 좀 더 넓게 써요
-  // (Paragraph Writing이 좌우 분할 화면에서 쓰는 것과 같은 넓은 화면 모드예요).
   setWide(hasSide);
-  // 마인드맵에 적은 내용은 이후 실제 글쓰기 화면 오른쪽 참고 패널에 그대로 보여줘요(Paragraph Writing의
-  // 좌우 분할 글쓰기 방식과 같아요) — 그래서 각 가지의 값을 mmNotes에 실시간으로 저장해둬요.
   const mmNotes={};
-  // 문법 연습 슬라이드에서 학생이 "기본 문장을 이 문법으로 바꿔 써본" 연습 답도, 나중에 선생님이 보는
-  // 리포트에서 "중간에 이런 문제를 풀었구나"를 알 수 있도록 함께 기록해둬요(문법명 → 연습 답).
   const gpNotes={};
   grammarItems.forEach(g=>{gpNotes[g.name]='';});
   mindmapItems.forEach(m=>{mmNotes[m.name]='';});
@@ -8740,8 +7966,7 @@ function runExam(topic){deckInit();
       b.appendChild(map);
     },{wide:true,wideMax:'1200px'});
   }
-  // 프레임(글의 뼈대 잡기) 카드를 그리는 로직이에요 — 뼈대 잡기 슬라이드와, 글쓰기 화면에서 다시
-  // 팝업으로 열어볼 때(아래 "✏️ 글의 뼈대 잡기 보기" 버튼) 둘 다에서 똑같이 써요.
+  // 프레임(글의 뼈대 잡기) 카드를 그리는 로직이에요 — 뼈대 잡기 슬라이드와, 글쓰기 화면에서 다시 팝업으로 열어볼 때(아래 "✏️ 글의 뼈대 잡기 보기" 버튼) 둘 다에서 똑같이 써요.
   const buildFrameCardsInto=(container)=>{
     frameItems.forEach(f=>{
       const card=el('div');card.style.cssText='border:1px solid rgba(0,0,0,.08);border-radius:12px;padding:12px 14px;margin-top:12px;background:#faf9fb';
@@ -8781,8 +8006,7 @@ function runExam(topic){deckInit();
           exm.innerHTML='<b>예시 문장</b>'+g.examples.map(ex=>'<div style="margin-top:6px">'+escH(ex.en)+(ex.kr?'<div style="margin-top:2px;color:#6b7684;font-size:12px">☞ '+escH(ex.kr)+'</div>':'')+'</div>').join('');
           card.appendChild(exm);
         }
-        // "나의 문장" 적는 칸 — 기본 문장을 바꿔 쓰게 하는 게 아니라, 이 문법을 활용해서 학생이
-        // 자유롭게 자기만의 문장을 만들어보는 칸이에요(모든 문법 항목에 항상 나와요).
+        // "나의 문장" 적는 칸 — 기본 문장을 바꿔 쓰게 하는 게 아니라, 이 문법을 활용해서 학생이 자유롭게 자기만의 문장을 만들어보는 칸이에요(모든 문법 항목에 항상 나와요).
         card.appendChild(el('div','fl','나의 문장'));
         const practiceTa=el('textarea','in');
         practiceTa.placeholder='이 문법을 활용해서 나만의 문장을 만들어보세요';
@@ -8894,8 +8118,7 @@ function runExam(topic){deckInit();
       const rtime=el('div','rrow');rtime.innerHTML='<span class="rl">학습 시간</span><span class="rn">'+fmtDur(studyMs)+'</span>';wrapR.appendChild(rtime);
       const rc=el('div','rrow');rc.innerHTML='<span class="rl">조건 충족</span><span class="rn">'+okConds+' / '+totalConds+'</span>';wrapR.appendChild(rc);
       b.appendChild(wrapR);
-      // 평가 영역별 수행 수준(상/중/하 채점 기준)은 학생에게 절대 보여주지 않고 서버에만 저장돼 있다가,
-      // 이 버튼을 누르면 AI가 그 기준에 맞춰 판단한 "예상 점수"만 알려줘요.
+      // 평가 영역별 수행 수준(상/중/하 채점 기준)은 학생에게 절대 보여주지 않고 서버에만 저장돼 있다가, 이 버튼을 누르면 AI가 그 기준에 맞춰 판단한 "예상 점수"만 알려줘요.
       const gradeRow=el('div','rep');gradeRow.style.cssText='margin-top:14px';
       const gradeBtn=el('button','btn blue','🤖 AI 예상 채점 보기');gradeBtn.type='button';
       const gradeBox=el('div');gradeBox.style.cssText='margin-top:10px';
@@ -8930,8 +8153,7 @@ function runExam(topic){deckInit();
         const lv=LEVELS.find(l=>l.id===topic.level)||LEVELS[0];
         const studyTimeStr=fmtDur(studyMs);
         const prog=`수행평가 조건 ${okConds}/${totalConds} · 학습시간 ${studyTimeStr}`;
-        // 마인드맵·문법 연습 단계가 있었던 수행평가라면, 그 중간 과정도 함께 보내서 나중에 리포트에서
-        // "고쳐 쓴 최종 글"과 함께 볼 수 있게 해요. 빈 값만 있으면(가지를 하나도 안 채웠으면) 아예 안 보내요.
+        // 마인드맵·문법 연습 단계가 있었던 수행평가라면, 그 중간 과정도 함께 보내서 나중에 리포트에서 "고쳐 쓴 최종 글"과 함께 볼 수 있게 해요.
         const mmFilled=Object.keys(mmNotes).some(k=>String(mmNotes[k]||'').trim());
         const gpFilled=Object.keys(gpNotes).some(k=>String(gpNotes[k]||'').trim());
         const tblFilled=Object.keys(tblNotes).some(k=>tblNotes[k].rows.some(r=>r.some(c=>String(c||'').trim())));
@@ -8957,8 +8179,7 @@ function runExam(topic){deckInit();
 
 /* ================= Story Writing (student flow) ================= */
 function shuffleArr(a){const r=a.slice();for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]];}return r;}
-/* 그림별로 나눠 쓰는 글을 자연스럽게 이어주는 연결어(순서 표현) 참고 목록이에요. 버튼을 누르면
-   지금 커서가 있는(또는 마지막으로 눌러쓴) 그림 글쓰기 칸에 바로 끼워 넣어줘요. */
+/* 그림별로 나눠 쓰는 글을 자연스럽게 이어주는 연결어(순서 표현) 참고 목록이에요. */
 const STORY_CONNECTORS=[{en:'First,',ko:'먼저,'},{en:'Then,',ko:'그다음,'},{en:'Next,',ko:'그리고 나서,'},{en:'After that,',ko:'그 후에,'},{en:'Finally,',ko:'마지막으로,'}];
 const countWords=s=>(s||'').trim().split(/\s+/).filter(Boolean).length;
 function runStory(topic){setWide(true);deckInit();
@@ -8967,13 +8188,9 @@ function runStory(topic){setWide(true);deckInit();
   const texts=pics.map(()=>'');
   const DRAFT_CHAPTER='Story Writing',DRAFT_POINT=topic.title||topic.id;
   // memos: 그림별로 "질문(힌트)을 보고 떠오른 생각"을 자유롭게 적어두는 메모장이에요.
-  // 나중에 "그림별 글쓰기" 화면에서 이 메모를 옆에 보여줘서, 미리 적어둔 생각을 참고해서 영작할 수 있게 해요.
   const ST={texts:texts.slice(),memos:pics.map(()=>'')};
   const saveMemo=debounce(()=>{saveDraftNow(DRAFT_CHAPTER,DRAFT_POINT,ST);},2000);
-  let memoTas=[]; // Look & Think 화면에서 그림별로 만들어지는 메모 textarea들 (글쓰기 화면에서도 참고용으로 값을 읽어요)
-  // 1) 단어 학습 — 4단계로 나눠서 진행해요: ① 단어-뜻 미리 보기(전체 단어) → ② 카드 뒤집기 게임 → ③ 짝 연결하기 → ④ 그림 보고 맞추기.
-  //    ①에서는 전체 단어를 다 보여주지만, ②·③·④ 게임 단계는 같은 단어를 반복하지 않도록 전체 단어를 3등분해서
-  //    서로 다른 단어 묶음을 나눠 맡게 해요 — 그래야 한 번에 너무 많지도 않고, 세 단계를 다 거치면 전체 단어를 골고루 익혀요.
+  let memoTas=[];
   const seenW=new Set();const wordsByPic=[];
   pics.forEach((p,pi)=>{const list=[];(p.words||[]).forEach(w=>{if(w.en&&!seenW.has(w.en.toLowerCase())){seenW.add(w.en.toLowerCase());list.push(w);}});wordsByPic.push(list);});
   const allWordsFull=(function(){
@@ -9065,8 +8282,6 @@ function runStory(topic){setWide(true);deckInit();
     const matchedKeys=new Set();
     function mkRow(item,isEn){
       // 점(dot)은 두 칸 사이(가운데 빈 공간, 선이 실제로 지나가는 쪽)에 있는 게 자연스러워요.
-      // 왼쪽 칸(영어)은 그대로 두면 라벨 다음에 점이 와서 이미 안쪽(오른쪽)에 오고,
-      // 오른쪽 칸(한글 뜻)은 뒤집어야 점이 라벨보다 먼저(왼쪽=안쪽)로 와요.
       const row=el('div');row.style.cssText='display:flex;align-items:center;gap:8px;'+(isEn?'':'flex-direction:row-reverse;');
       const lbl=el('button','btn ghost',item.text);lbl.type='button';
       lbl.style.cssText='padding:10px 14px;font-size:14px;border-radius:10px;cursor:pointer';
@@ -9140,8 +8355,7 @@ function runStory(topic){setWide(true);deckInit();
     stage.addEventListener('pointerup',endDrag);
     stage.addEventListener('pointercancel',()=>{if(dragLine){svg.removeChild(dragLine);dragLine=null;}dragFrom=null;});
   },{wide:true,wideMax:'760px'});
-  // 2-4) 그림 보고 맞추기 — 이야기 속 사진이 아니라, 그 "단어"에 맞는 그림(선생님이 미리 만들어둔 단어별 그림, words의 3번째 en|ko|img 항목)이
-  //      자동으로 나와요. 단어에 그림이 없으면 그 단어는 건너뛰고, 그림이 하나도 없으면 이 단계 자체가 생략돼요.
+  // 2-4) 그림 보고 맞추기 — 이야기 속 사진이 아니라, 그 "단어"에 맞는 그림(선생님이 미리 만들어둔 단어별 그림, words의 3번째 en|ko|img 항목)이 자동으로 나와요.
   const picQuizWords=wordsPicPool.filter(w=>w.img);
   const picQuiz=picQuizWords.map(correct=>{
     const distractPool=picQuizWords.filter(w=>w.en.toLowerCase()!==correct.en.toLowerCase());
@@ -9180,10 +8394,6 @@ function runStory(topic){setWide(true);deckInit();
       b.appendChild(grid);
     },{wide:true,wideMax:'900px'});
   }
-  // 2) 그림 보기 + 질문(힌트) + 메모 (질문은 바로 보이지 않고 "💡 힌트 보기" 버튼을 눌러야 보여요)
-  //    단어를 먼저 익히고 온 다음이라, 이제 그림과 질문을 보면서 떠오르는 생각을 아래 메모장에
-  //    자유롭게 적어둘 수 있어요 — 이 메모는 "그림별 글쓰기" 화면에서 그대로 옆에 다시 보여줘서
-  //    미리 적어둔 생각(간단한 마인드맵처럼)을 참고해서 영작하도록 도와줘요.
   slideAdd(b=>{b.appendChild(el('span','badge accent','Story · Look & Think'));
     b.appendChild(el('h1','title',topic.title||topic.titleKo||''));
     if(topic.intro)b.appendChild(el('div','lead',topic.intro));
@@ -9191,11 +8401,7 @@ function runStory(topic){setWide(true);deckInit();
     pics.forEach((p,i)=>{
       const card=el('div');card.style.cssText='background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.06)';
       if(p.imageUrl){
-        // 정사각형 박스로 보여줘요 — 선생님이 크롭 위치를 고를 때 쓰는 미리보기(buildCropPicker)도 정사각형이라,
-        // 학생 화면도 똑같이 정사각형이어야 선생님이 본 것과 같은 영역이 보여요. 예전엔 가로로 긴 고정 높이
-        // 박스(220px)를 썼는데, 그림판 배치에 따라 칸 너비가 서로 달라져서(그리드가 자동으로 줄바꿈되니까)
-        // "3~4등분" 조각처럼 여백(레터박스)이 있는 그림이 어떤 칸에서는 여백이 가려지고 어떤 칸에서는
-        // 그대로 드러나는 등 그림마다 다르게 잘려 보이는 문제가 있었어요.
+        // 정사각형 박스로 보여줘요 — 선생님이 크롭 위치를 고를 때 쓰는 미리보기(buildCropPicker)도 정사각형이라, 학생 화면도 똑같이 정사각형이어야 선생님이 본 것과 같은 영역이 보여요.
         const imgBox=el('div');imgBox.style.cssText='width:100%;aspect-ratio:1/1;overflow:hidden;background:#000;';
         const img=document.createElement('img');img.src=fixDriveImageUrl(p.imageUrl);img.alt='picture '+(i+1);img.loading='lazy';
         img.style.cssText='width:100%;height:100%;object-fit:cover;object-position:'+(p.crop||'center center')+';transform:scale('+zoomToScale(p.zoom)+');transform-origin:'+(p.crop||'center center')+';display:block';
@@ -9254,22 +8460,12 @@ function runStory(topic){setWide(true);deckInit();
     });
     b.appendChild(buildDictPanel());
     b.appendChild(connBar);
-    // 그림을 한 장씩 크게 보여주고 화살표(◀ ▶)로 넘겨가며 쓰도록 바꿨어요 — 그림이 작게 여러 장
-    // 나열돼 있으면 잘려 보이기도 하고 한 번에 집중하기 어려워서예요. 그림은 자르지 않고(object-fit:contain)
-    // 원본 비율 그대로 다 보이게 했어요.
+    // 그림을 한 장씩 크게 보여주고 화살표(◀ ▶)로 넘겨가며 쓰도록 바꿨어요 — 그림이 작게 여러 장 나열돼 있으면 잘려 보이기도 하고 한 번에 집중하기 어려워서예요.
     const nav2=el('div');nav2.style.cssText='display:flex;align-items:center;justify-content:center;margin-bottom:8px';
     const picLabel=el('div','fl','Picture 1 / '+pics.length);picLabel.style.cssText='font-size:15px';
     nav2.appendChild(picLabel);
     b.appendChild(nav2);
-    // 그림 상자를 화면 높이에 맞춰 최대한 크게 보여주되, 그림의 실제 가로세로 비율 그대로
-    // 딱 맞는 크기로 만들어서(자르지 않고) 불필요한 검은 여백이 남지 않게 해요. 이전/다음 화살표는
-    // 그림 양옆에 남는 빈 공간을 채우는 큰 버튼으로 만들어서(flex:1로 남는 폭을 나눠 가져요) 누르기
-    // 편하고, 옆에 노는 공간이 없게 했어요.
-    // prevPicBtn/nextPicBtn은 picNavRow 안에 항상 떠 있고(그림이 없는 컷이어도 이전/다음은 계속 눌러야
-    // 하니까요), 그림 상자(imgBox)만 그림이 있을 때만 보였다 사라져요.
-    // 화살표는 (예전에 크게 만들었다가) 다시 작은 동그란 버튼으로 줄였어요 — 대신 오른쪽에 남는 공간에는
-    // "그림별 글쓰기"에 도움 되도록, 그 그림에서 나온 단어와(있으면) Look & Think 화면에서 적어둔 메모를
-    // 보여주는 참고 카드를 넣었어요.
+    // 그림 상자를 화면 높이에 맞춰 최대한 크게 보여주되, 그림의 실제 가로세로 비율 그대로 딱 맞는 크기로 만들어서(자르지 않고) 불필요한 검은 여백이 남지 않게 해요.
     const picNavRow=el('div');picNavRow.style.cssText='display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:10px;flex-wrap:wrap';
     const NAV_BTN_STYLE='width:40px;height:40px;min-width:40px;flex:0 0 auto;border-radius:50%;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0;color:#fff;border:none;box-shadow:var(--shadow-sm);cursor:pointer';
     const prevPicBtn=el('button','','◀');prevPicBtn.type='button';prevPicBtn.title='이전 그림';prevPicBtn.style.cssText=NAV_BTN_STYLE+';background:linear-gradient(120deg,var(--accent),var(--accent-2))';
@@ -9285,13 +8481,10 @@ function runStory(topic){setWide(true);deckInit();
     picNavRow.appendChild(leftCol);picNavRow.appendChild(imgBox);picNavRow.appendChild(rightCol);
     b.appendChild(picNavRow);
     let curBorders=null,curToken=0;
-    // curBorders가 있으면(검정 여백을 찾았으면) 그 부분을 화면 밖으로 밀어내서(overflow:hidden으로 잘라서)
-    // 실제 그림 내용만 상자에 꽉 차게 보여주고, 없으면 예전처럼 원본 전체를 그대로(object-fit:contain) 보여줘요.
     const fitImgBox=()=>{
       const nw=img.naturalWidth,nh=img.naturalHeight;
       if(!nw||!nh)return;
-      // 양옆(작은 버튼 + 오른쪽 참고 카드)이 실제로 차지하는 폭을 빼고, 남는 폭 안에서 그림을 최대한
-      // 크게 맞춰요 — 참고 카드가 그림을 밀어내지 않게 하기 위해서예요.
+      // 양옆(작은 버튼 + 오른쪽 참고 카드)이 실제로 차지하는 폭을 빼고, 남는 폭 안에서 그림을 최대한 크게 맞춰요 — 참고 카드가 그림을 밀어내지 않게 하기 위해서예요.
       const sideW=(leftCol.offsetWidth||40)+(rightCol.offsetWidth||200)+40;
       const wrapW=Math.max(200,(picNavRow.clientWidth||900)-sideW);
       const targetH=Math.min(window.innerHeight*0.58,520);
@@ -9337,8 +8530,7 @@ function runStory(topic){setWide(true);deckInit();
       prevPicBtn.style.opacity=isFirst?'.35':'1';prevPicBtn.style.cursor=isFirst?'not-allowed':'pointer';
       nextPicBtn.disabled=isLast;
       if(isLast){
-        // 더 넘길 그림이 없는 마지막 그림에서는 "▶"가 아니라 초록색 "✓"로 바꿔서
-        // 색만 봐도(주황=계속 진행, 초록=끝) 여기서 그림 넘기기는 끝났다는 걸 바로 알 수 있게 해요.
+        // 더 넘길 그림이 없는 마지막 그림에서는 "▶"가 아니라 초록색 "✓"로 바꿔서 색만 봐도(주황=계속 진행, 초록=끝) 여기서 그림 넘기기는 끝났다는 걸 바로 알 수 있게 해요.
         nextPicBtn.innerHTML='✓';nextPicBtn.title='마지막 그림이에요';
         nextPicBtn.style.background='linear-gradient(120deg,var(--green),#1f8a5c)';nextPicBtn.style.opacity='1';nextPicBtn.style.cursor='not-allowed';
       }else{
@@ -9371,13 +8563,7 @@ function runStory(topic){setWide(true);deckInit();
       if(topic.minWords>0){wcEl.textContent='현재 '+wc+'단어 / 목표 '+topic.minWords+'단어';wcEl.style.color=wc>=topic.minWords?'#2e9e5b':'#8a8f9c';}
       else{wcEl.textContent='현재 '+wc+'단어';wcEl.style.color='#8a8f9c';}};
     const doAutosave=debounce(()=>{saveDraftNow(DRAFT_CHAPTER,DRAFT_POINT,ST);saveMsg.className='fx ok';saveMsg.textContent='자동 저장됨';},2500);
-    // 그림 4개(전체)를 다 쓰기 전에는 화면 오른쪽 아래의 전체 "다음 ▶" 버튼을 눌러도 다음 단계
-    // (체크리스트/제출 화면)로 못 넘어가게 잠가둬요 — 그림별 글쓰기를 빠짐없이 끝냈는지 확인시키기 위해서예요.
     allPicsWritten=()=>tas.every(t=>t.value.trim().length>0);
-    // nextB(화면 우측 아래 "다음 ▶")는 모든 슬라이드가 같이 쓰는 버튼이라, 지금 이 "그림별 글쓰기"
-    // 화면이 실제로 열려있을 때만 그 상태를 건드려야 해요 — 안 그러면 아직 이 화면에 오지도 않았는데
-    // (예: 초기 셋업 중 자동으로 실행되는 임시 저장 불러오기 콜백에서) 다른 화면의 다음 버튼까지
-    // 잘못 잠가버릴 수 있어요.
     const refreshNextLock=()=>{if(slides[idx]&&slides[idx]._box===b)nextB.disabled=(idx===slides.length-1)||!allPicsWritten();};
     tas.forEach(ta=>{ta.addEventListener('input',()=>{refresh();doAutosave();refreshNextLock();});ta.addEventListener('keydown',e=>{if(e.key==='Enter')e.stopPropagation();});});
     saveBtn.onclick=()=>{refresh();saveDraftNow(DRAFT_CHAPTER,DRAFT_POINT,ST);saveMsg.className='fx ok';saveMsg.textContent='저장했어요! 나중에 이어서 쓸 수 있어요.';};
@@ -9393,8 +8579,6 @@ function runStory(topic){setWide(true);deckInit();
     })();
   },{wide:true,wideMax:'1400px',lock:()=>!allPicsWritten(),onEnter(){renderPicRef();}});
   // (예시 이야기 슬라이드는 없앴어요 — 학생이 미리 정답 예시를 보고 베끼는 걸 막기 위해서예요.
-  //  topic.sampleText 데이터 자체는 그대로 남아있으니 필요하면 나중에 다시 켤 수 있어요.)
-  // 5) 체크리스트 + 점수 + 제출
   const conds=[
     {label:'모든 그림에 대해 썼어요',test:()=>ST.texts.filter(t=>t&&t.trim()).length>=pics.length},
     {label:'문장이 대문자로 시작해요',test:()=>ST.texts.filter(Boolean).every(t=>t.split(/[.!?]\s+/).filter(s=>s.trim()).every(s=>/^[A-Z]/.test(s.trim())))},
@@ -9444,15 +8628,6 @@ function runStory(topic){setWide(true);deckInit();
 const _deckShow=deckShow;
 deckShow=function(i){_deckShow(i);const s=slides[idx];if(s&&s._box){if(s._box._onEnterReport)s._box._onEnterReport();}};
 
-/* ================= 컨텐츠 실시간 불러오기 =================
-   예전에는 문법 드릴·문단 쓰기·기사 요약·수행평가·그림 이야기·레벨·패턴챕터 데이터가 이 파일 안에
-   통째로 구워져 있어서(GEN=[...] 처럼), 구글 시트에서 "🔄 사이트에 반영하기"를 눌러야만 최신 내용이
-   반영됐어요. 그러다 보니 (1) 시트를 고쳐도 반영을 안 누르면 학생 화면엔 안 보이고, (2) 기능이 업데이트돼서
-   새 파일을 GitHub에 올리면 그 파일에 구워져 있던 예전 데이터로 잠깐 되돌아가 보이는 문제가 있었어요.
-   이제는 사이트가 켜질 때마다(로그인 화면이 뜨기 전에) 서버(Apps Script)에 있는 그대로를 실시간으로
-   받아와서 채워 넣어요 — 시트를 고치면 새로고침만 해도 바로 반영되고, 코드를 업데이트해도 데이터가
-   전혀 흔들리지 않아요. 서버에서 못 받아오면(네트워크 오류 등) 조용히 건너뛰고, 코드에 원래 내장된
-   기본 커리큘럼(레벨1~3의 기존 챕터 등)만으로 계속 쓸 수 있게 해요. */
 async function loadLiveContent(){
   let contentChanged=false;
   try{
@@ -9476,15 +8651,10 @@ async function loadLiveContent(){
     console.warn('컨텐츠를 실시간으로 불러오지 못했어요(기본 커리큘럼만 사용해요):',e);
   }
   remergeContent();
-  // 저장해 둔 예전 내용으로 먼저 홈을 그렸는데 그사이 선생님이 컨텐츠를 고쳤다면, 지금 홈 화면일 때 새 내용으로 다시 그려요
-  // (예전엔 로그아웃했다 들어와야만 바뀐 게 보였어요). 글 쓰는 중인 화면은 건드리지 않아요.
   if(contentChanged&&USER&&USER.role==='student'&&document.querySelector('.hero'))enterHome();
 }
 function contentSig_(d){return JSON.stringify([d.levels,d.patternStructure,d.gen,d.genpara,d.genarticle,d.genexam,d.story]);}
-/* loadLiveContent()가 data.xxx를 GEN/GENPARA/... 전역 변수에 채운 뒤 항상 실행하던 "병합" 순서를
-   그대로 뽑아낸 거예요. 실시간 구독(onSnapshot)도 콘텐츠가 바뀔 때마다 이 함수를 다시 불러서
-   똑같은 방식으로 반영해요 — 병합 순서가 중요해요: 레벨/챕터 구조부터 먼저 자리를 잡아야, 그 위에
-   문법 드릴 등 실제 내용을 끼워 넣을 수 있어요. */
+/* loadLiveContent()가 data.xxx를 GEN/GENPARA/... 전역 변수에 채운 뒤 항상 실행하던 "병합" 순서를 그대로 뽑아낸 거예요. */
 function remergeContent(){
   applyLevelsData();
   pinStoryLevelFirst();
@@ -9497,12 +8667,7 @@ function remergeContent(){
   mergeStory();
 }
 
-/* ================= 실시간 콘텐츠 구독 =================
-   로그인(mintToken) 뒤 firebase 인증이 성공하면(fbSignedIn) 시작돼요. 선생님이 컨텐츠·레벨·패턴
-   챕터를 고치면, 지금까지는 "다른 화면으로 이동해야" 반영됐는데, 이제는 컬렉션이 바뀌는 순간
-   GEN/GENPARA/... 전역 변수가 바로 갱신돼요(화면을 강제로 다시 그리지는 않아요 — 기존에도
-   loadLiveContent()를 다시 불렀을 때 지금 보고 있는 화면을 억지로 새로고침하지 않고 다음 화면
-   이동 때 반영되게 해온 것과 같은 방식이라, 한창 글을 쓰는 중에 화면이 갑자기 바뀌는 일이 없어요). */
+/* ================= 실시간 콘텐츠 구독 ================= 로그인(mintToken) 뒤 firebase 인증이 성공하면(fbSignedIn) 시작돼요. */
 const CONTENT_REALTIME_MAP=[
   ['gen','ewl_content_pattern'],
   ['genpara','ewl_content_paragraph'],
@@ -9532,8 +8697,6 @@ function startRealtimeContent(){
       else if(key==='story')GENSTORY=list;
       else if(key==='levels')LEVELS_DATA=list;
       else if(key==='patternStructure')PATTERN_STRUCTURE_DATA=list;
-      // patternUnits(ewl_pattern_units)는 지금 클라이언트 병합 로직이 따로 쓰지 않아서(패턴 챕터
-      // 문서 안에 유닛이 함께 들어있는 구조예요) 최신 목록만 받아두고 화면 반영은 하지 않아요.
       scheduleRemergeContent();
     },err=>{ console.warn('실시간 콘텐츠 구독 오류('+colName+'):',err); });
     _contentUnsubs.push(unsub);
@@ -9545,10 +8708,7 @@ function stopRealtimeContent(){
   if(_contentRemergeTimer){clearTimeout(_contentRemergeTimer);_contentRemergeTimer=null;}
 }
 
-/* ================= 화면마다 주소(#/…) 붙이기 =================
-   화면을 옮길 때마다 주소 뒤에 #/exam, #/students 같은 이름이 붙어요. 그래서 ① 새로고침해도 보던 화면으로 돌아오고,
-   ② 브라우저 뒤로가기/앞으로가기가 되고, ③ 그 주소를 북마크하거나 다른 선생님께 보낼 수 있어요.
-   (글을 쓰는 중인 화면·제출 상세처럼 값이 많이 필요한 화면은 주소가 바뀌지 않고, 새로고침하면 그 메뉴 화면으로 돌아와요.) */
+/* ================= 화면마다 주소(#/…) 붙이기 ================= 화면을 옮길 때마다 주소 뒤에 #/exam, #/students 같은 이름이 붙어요. */
 const ROUTES=[ // [함수 이름, 주소, 누가(s=학생, t=선생님), 주소에 붙일 값 개수]
   ['viewHome','home','s',0],['viewPointMenu','pattern','s',0],['viewParaMenu','paragraph','s',0],['viewArticleMenu','article','s',0],
   ['viewExamMenu','exam','s',0],['viewStoryMenu','story','s',0],['viewMyFeedback','feedback','s',0],['viewRewriteList','rewrite','s',0],
@@ -9560,10 +8720,7 @@ const ROUTES=[ // [함수 이름, 주소, 누가(s=학생, t=선생님), 주소�
 ];
 const ROUTE_BY_PATH={};
 let _routeSilent=false;
-/* 주소 방식: 인터넷(https)에서는 …/writing-lab/exam 처럼 슬래시로 나뉘는 진짜 주소를 쓰고,
-   내 컴퓨터에서 파일로 열었을 때(file://)만 …#/exam 방식으로 동작해요.
-   GitHub Pages는 없는 주소로 들어오면 404.html 을 보여주는데, 그 파일이 다시 이 페이지(?r=exam)로 보내주면
-   아래에서 주소창만 …/exam 으로 되돌려요(그래서 새로고침·북마크·주소 공유가 모두 돼요). */
+/* 주소 방식: 인터넷(https)에서는 …/writing-lab/exam 처럼 슬래시로 나뉘는 진짜 주소를 쓰고, 내 컴퓨터에서 파일로 열었을 때(file://)만 …#/exam 방식으로 동작해요. */
 const ROUTE_PATHMODE=/^https?:$/.test(location.protocol);
 const ROUTE_BASE=(function(){
   if(!ROUTE_PATHMODE)return '';
@@ -9600,8 +8757,6 @@ ROUTES.forEach(([name,path,role,nargs])=>{
 });
 const _origViewLogin=window.viewLogin;
 window.viewLogin=function(...a){routeClear_();return _origViewLogin.apply(this,a);};
-/* ---- 글쓰기·문제 풀이 화면도 주소를 가져요: pattern/<unit id>, paragraph/<id>, article/<id>, exam/<id>, story/<id> ----
-   새로고침하면 같은 글쓰기 화면이 다시 열리고, 쓰던 내용은 원래 있던 임시저장(초안) 기능으로 이어져요. */
 const ITEM_ROUTES=[['runDrill','pattern','P'],['runParagraph','paragraph','T'],['runArticle','article','T'],['runExam','exam','T'],['runStory','story','T']];
 const ITEM_ORIG={};
 function findItem_(kind,id){
@@ -9637,8 +8792,6 @@ function runItemRoute_(kind,id){
   _routeSilent=false;
   return true;
 }
-/* ---- Re-Writing 쓰기 화면(학생)과 제출물 상세 화면(선생님)도 주소를 가져요 ----
-   rewrite-write/<제출 번호>, submission/<학생 id>/<학생 이름>/<제출 번호> */
 (function(){
   const rw=window.viewRewriteWrite;
   if(typeof rw==='function')window.viewRewriteWrite=function(...a){
@@ -9705,12 +8858,6 @@ window.addEventListener('hashchange',()=>{
 
 /* ================= start ================= */
 (async function boot(){
-  // 예전엔 매번 새로고침할 때마다 커리큘럼 전체(레벨·패턴·수행평가 등)를 서버에서 다 받아올 때까지
-  // 화면이 하얗게 비어있었어요(보통 1초 정도) — 그 사이엔 딱히 보여줄 데이터가 없어서 "불러오는
-  // 중" 문구를 띄우거나 아예 하얗게 비워두거나 둘 중 하나였어요. 이제 이전에 받아둔 컨텐츠가
-  // 로컬에 캐시돼 있으면 그걸로 즉시 화면부터 그리고, 최신 내용은 뒤에서 조용히 받아와 반영해요
-  // (컨텐츠가 실제로 바뀌었을 때만 remergeContent가 다시 계산해요 — 화면을 억지로 새로고침하진
-  // 않아요). 캐시가 아예 없는 첫 방문(이 브라우저에서 처음 여는 경우)에만 예전처럼 기다려요.
   const cachedContent=loadContentCache();
   const hasCachedContent=!!(cachedContent&&(cachedContent.levels||cachedContent.gen||cachedContent.genpara||cachedContent.genarticle||cachedContent.genexam||cachedContent.story));
   if(hasCachedContent){
@@ -9759,8 +8906,7 @@ window.addEventListener('hashchange',()=>{
       if(USER.role!=='student')return;
       const me=((r&&r.students)||[]).find(x=>String(x.id)===String(USER.id));
       if(me&&isInactiveStudent(me)){logoutBtn.onclick();return;}
-      // 로그인 상태가 계속 유지되는 동안 선생님이 학교·학년·반을 고치면, 예전 값이 세션에 남아서 새로 공개한
-      // 콘텐츠(대상 학교/학년/반)가 안 보이는 문제가 있었어요. 접속할 때마다 최신 명단 값으로 맞춰줘요.
+      // 로그인 상태가 계속 유지되는 동안 선생님이 학교·학년·반을 고치면, 예전 값이 세션에 남아서 새로 공개한 콘텐츠(대상 학교/학년/반)가 안 보이는 문제가 있었어요.
       if(me){
         const fresh={school:me.school||'',schoolGrade:me.schoolGrade||'',cls:me.cls||'',academy:me.academy||'',isTestAccount:!!String(me.isTestAccount||'').trim()};
         const changed=Object.keys(fresh).some(k=>String(USER[k]||'')!==String(fresh[k]));
