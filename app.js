@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02h';
+const APP_VERSION='2026-12-02i';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -1535,10 +1535,13 @@ function viewHome(){const _homeBody=w=>{
   }
   const hero=el('div','hero');
   const heroName=TEACHER_PREVIEW?(TEACHER_PREVIEW.studentName+' 학생'):(USER.name+' 님');
-  hero.innerHTML='<div class="hero-decor"></div><h1>'+escH(heroName)+'</h1>'+
-    '<div class="hero-art"><div class="ha-card ha1"><svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5V4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/></svg></div>'+
-    '<div class="ha-card ha2"><svg viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20.5 5 15l10.5-10.5 3.5 3.5L8.5 18.5 3 20.5Z"/><path d="M13.5 6.5 17.5 10.5"/></svg></div>'+
-    '<div class="ha-card ha3"><svg viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.3 12.5l2.4 2.4 5-5"/></svg></div></div>';
+  { // 이름 첫 글자 동그라미 + 이름 + 학교·학년·반 (C · 스케치북 디자인)
+    const fullName=TEACHER_PREVIEW?TEACHER_PREVIEW.studentName:USER.name;
+    const koName=String(fullName||'').trim().split(/\s+/)[0]||'';
+    const initial=/^[가-힣]{2,}$/.test(koName)?koName.charAt(1):koName.charAt(0);
+    const sub=TEACHER_PREVIEW?[TEACHER_PREVIEW.school,stageGrade(TEACHER_PREVIEW.school,TEACHER_PREVIEW.schoolGrade),TEACHER_PREVIEW.cls]:[USER.school,stageGrade(USER.school,USER.schoolGrade),USER.cls];
+    hero.innerHTML='<div class="hero-av" aria-hidden="true">'+escH(initial)+'</div><div><h1>'+escH(heroName)+'</h1><div class="hero-sub">'+escH(sub.filter(Boolean).join(' · '))+'</div></div>';
+  }
   w.appendChild(hero);
   const tabs=el('div','leveltabs');
   LEVELS.forEach(l=>{const t=el('div','lt'+(l.id===curLevel?' on':''),`<b>${l.name}</b><small>${l.book.replace('천일문 WRITING ','')}</small>`);t.onclick=()=>{curLevel=l.id;viewHome();};tabs.appendChild(t);});
@@ -1591,6 +1594,17 @@ function viewHome(){const _homeBody=w=>{
     const c5=el('button','track rewrite',ic5+'<div class="tt">Re-Writing</div><div class="td">첨삭받은 글을 고쳐진 내용대로 처음부터 전체 다시 써보기</div><div class="tk">첨삭 끝난 글 골라 다시 쓰기</div>');
     c5.onclick=()=>viewRewriteList();
     tr.appendChild(c5);
+  }
+  { // 과정 카드: 색 머리(아이콘·한글 이름·영어 이름) + 한 줄 설명. 카드 전체가 버튼이에요.
+    const TR={drill:['문법 연습','PATTERN DRILL'],para:['문단 쓰기','PARAGRAPH WRITING'],article:['기사 요약','ARTICLE READING'],exam:['수행평가 대비','EXAM'],story:['그림 이야기','STORY WRITING'],rewrite:['다시 쓰기','RE-WRITING']};
+    Array.from(tr.children).forEach(card=>{
+      const kind=Object.keys(TR).find(k=>card.classList.contains(k));if(!kind)return;
+      const ic=card.querySelector('.ic'),td=card.querySelector('.td');
+      const DESC={drill:'문법 설명 → 개념 퀴즈 → 단어 배열 → 영작 → 조건 영작',para:'배운 문법으로 한 문단(10문장+) 쓰기 · 실시간 미리보기',article:'영어 기사 읽고 요약하기 · 선생님 첨삭',exam:'학교 수행평가 주제·조건에 맞춰 미리 써 보기',story:'단어를 익히고 그림을 보며 이야기를 이어 써요',rewrite:'첨삭받은 글을 고쳐진 내용대로 처음부터 다시 써 보기'};
+      const desc=DESC[kind]||(td?td.textContent.trim():'');
+      card.innerHTML='<div class="tr-head">'+(ic?ic.outerHTML:'')+'<div><div class="tt">'+TR[kind][0]+'</div><span class="te">'+TR[kind][1]+'</span></div></div><div class="td">'+escH(desc)+'</div>';
+    });
+    tr.style.setProperty('--n',String(tr.children.length));
   }
   w.appendChild(tr);
   if(!TEACHER_PREVIEW){
