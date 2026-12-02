@@ -2860,7 +2860,7 @@ async function wrMeasurePages_(css,blocks,stage){
     const d=fr.contentDocument;
     const mcss=css.replace(/@page\s*\{[^}]*\}/g,'').replace(/@media print\{/g,'@media all{'); // 인쇄용 규칙을 화면에도 적용해서 잴 수 있게
     const partsHtml=blocks.join('');
-    d.open();d.write('<!doctype html><html><head><meta charset="utf-8">'+WR_FONTS+'<style>'+mcss+'html,body{margin:0!important;padding:0!important;background:#fff!important}.wr-foot-fix{display:none!important}.wr-page+.wr-page{break-before:page}#mc{width:'+px(wMm)+'px;height:'+px(hMm)+'px;column-width:'+px(wMm)+'px;column-gap:0;column-fill:auto;overflow:visible}</style></head><body><div id="mc">'+partsHtml+'</div></body></html>');d.close();
+    d.open();d.write('<!doctype html><html><head><meta charset="utf-8">'+WR_FONTS+'<style>'+mcss+'html,body{margin:0!important;padding:0!important;background:#fff!important}.wr-foot-fix{display:none!important}.wr-page+.wr-page{break-before:column!important;page-break-before:auto}#mc{width:'+px(wMm)+'px;height:'+px(hMm)+'px;column-width:'+px(wMm)+'px;column-gap:0;column-fill:auto;overflow:visible}</style></head><body><div id="mc">'+partsHtml+'</div></body></html>');d.close();
     const waitImgs=()=>Promise.all(Array.from(d.images||[]).map(im=>im.complete?null:new Promise(r=>{im.onload=im.onerror=r;setTimeout(r,8000);})));
     await wrWaitFonts_(d);
     await waitImgs();
@@ -4886,11 +4886,15 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
     opt0(fGrade.sel,'학년 전체');sortStageGrades(uniqSorted(all.concat(roster).map(s=>stageGrade(s.school,s.schoolGrade)))).forEach(v=>{const o=el('option');o.value=v;o.textContent=v;fGrade.sel.appendChild(o);});
     opt0(fCls.sel,'반 전체');uniqSorted(all.concat(roster).map(s=>s.cls)).forEach(v=>{const o=el('option');o.value=v;o.textContent=v;fCls.sel.appendChild(o);});
     filterBox.style.display='flex';
+    const picked=new Set();let periodBtn=null; // 학생 목록 동그라미로 고른 학생(id) — 기간별 리포트를 이 학생들만으로 만들 수 있어요
     {
       const pb=el('button','btn ghost','📅 기간별 리포트 (지금 보이는 학생들)');pb.type='button';pb.style.cssText='align-self:flex-end;padding:8px 14px;font-size:13px';
+      periodBtn=pb;
       pb.onclick=()=>{
-        const ids=new Set(lastOutIds);
-        openPeriodReportDialog_({title:'지금 목록에 보이는 학생 '+ids.size+'명 (위의 학원·학교·학년·반 조건이 그대로 적용돼요)',loadSubs:async()=>{
+        // 목록 왼쪽 동그라미로 고른 학생이 있으면 그 학생들만, 없으면 지금 보이는 학생 전체로 만들어요.
+        const useSel=picked.size>0;
+        const ids=new Set(useSel?[...picked]:lastOutIds);
+        openPeriodReportDialog_({title:useSel?('고른 학생 '+ids.size+'명'):('지금 목록에 보이는 학생 '+ids.size+'명 (위의 학원·학교·학년·반 조건이 그대로 적용돼요)'),loadSubs:async()=>{
           const r=await fetch(SUBMIT_URL+'?view=all_submissions&academy='+encodeURIComponent(USER.isAdmin?'':(USER.academy||''))+'&admin='+(USER.isAdmin?'1':'0')+'&_t='+Date.now(),{cache:'no-store'});
           const d=await r.json();
           return overlayRoster_((d&&d.ok?d.submissions:[])||[],roster).filter(x=>ids.has(String(x.id)));
@@ -4905,6 +4909,7 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
       filterBox.appendChild(lab);
     }
     let hpage=0,lastOutIds=[];
+    const updPeriodBtn=()=>{if(periodBtn)periodBtn.textContent=picked.size?('📅 기간별 리포트 (고른 학생 '+picked.size+'명)'):'📅 기간별 리포트 (지금 보이는 학생들)';};
     const render=()=>{
       Array.from(box.children).slice(1).forEach(c=>c.remove());
       const fa=fAcademy?fAcademy.sel.value:'',fs=fSchool.sel.value,fg=fGrade.sel.value,fc=fCls.sel.value,ft=fType.sel.value;
@@ -4924,13 +4929,28 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
       });
       const studentsOut=Object.values(counts).sort((a,b)=>b.lastAt<a.lastAt?-1:1);
       lastOutIds=studentsOut.map(x=>String(x.id));
+      // 조건이 바뀌어 목록에서 사라진 학생은 선택에서도 빼요
+      {const vis=new Set(lastOutIds);[...picked].forEach(id=>{if(!vis.has(id))picked.delete(id);});}
+      updPeriodBtn();
       if(!studentsOut.length){box.appendChild(el('div','hint','조건에 맞는 제출 내역이 없어요.'));return;}
+      {
+        const bar=el('div');bar.style.cssText='display:flex;align-items:center;gap:8px;padding:8px 18px;border-bottom:1px solid var(--line);font-size:12.5px;color:#6b7684';
+        const allOn=lastOutIds.every(id=>picked.has(id));
+        const tg=el('button','btn ghost',allOn?'전체 해제':'전체 선택');tg.type='button';tg.style.cssText='padding:4px 10px;font-size:12px';
+        tg.onclick=()=>{if(allOn)picked.clear();else lastOutIds.forEach(id=>picked.add(id));render();};
+        bar.appendChild(tg);
+        bar.appendChild(el('span','',picked.size?('<b style="color:#2B2733">'+picked.size+'명</b> 골랐어요 — 기간별 리포트가 이 학생들만으로 만들어져요'):'왼쪽 동그라미를 눌러 학생을 고르면, 기간별 리포트를 그 학생들만으로 만들 수 있어요'));
+        box.appendChild(bar);
+      }
       if(hpage*LIST_PAGE_SIZE>=studentsOut.length)hpage=Math.max(0,Math.ceil(studentsOut.length/LIST_PAGE_SIZE)-1);
       const goH=(p)=>{hpage=p;render();try{box.scrollIntoView({block:'start'});}catch(e){}};
       const pgTop=pagerEl_(studentsOut.length,hpage,LIST_PAGE_SIZE,goH);if(pgTop)box.appendChild(pgTop);
       studentsOut.slice(hpage*LIST_PAGE_SIZE,(hpage+1)*LIST_PAGE_SIZE).forEach(s=>{
-        const row=el('div','point');
-        row.appendChild(el('div','dot','●'));
+        const sid=String(s.id);
+        const row=el('div','point'+(picked.has(sid)?' done':''));
+        const dot=el('div','dot',picked.has(sid)?'✓':'');dot.title='눌러서 고르기';dot.style.cursor='pointer';
+        dot.onclick=(e)=>{e.stopPropagation();if(picked.has(sid))picked.delete(sid);else picked.add(sid);render();};
+        row.appendChild(dot);
         const ctx=[USER.isAdmin?s.academy:'',s.school,stageGrade(s.school,s.schoolGrade),s.cls].filter(Boolean).join(' · ');
         const _rs=roster.find(r=>String(r.id)===String(s.id));const _st=_rs?studentStatus(_rs):'';
         row.appendChild(el('div','pt',(s.name||s.id)+(_st?' <b style="color:#92400e;font-size:12px">['+_st+']</b>':'')+' <span style="color:#6b7684;font-weight:600;font-size:13px">('+s.id+(ctx?' · '+ctx:'')+')</span>'));
