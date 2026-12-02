@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02j';
+const APP_VERSION='2026-12-02k';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -1471,6 +1471,7 @@ function applyClassLevel(cls){
 }
 function viewLogin(){setWide(false);mountView(w=>{
   const box=el('div','login-box');
+  { const lg=el('div','login-logo');lg.innerHTML='<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="18" fill="#FFD36B" stroke="#2B2A33" stroke-width="2.5"/><rect x="12" y="13" width="30" height="38" rx="5" fill="#fff" stroke="#2B2A33" stroke-width="2.5"/><path d="M18 22h18M18 29h18" stroke="#2B2A33" stroke-width="2.5" stroke-linecap="round"/><path d="M18 37c2-2.5 4-2.5 6 0s4 2.5 6 0" fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round"/><path d="M48.5 13.5l6 6-15.5 15.5-6-6z" fill="#3D8BFF" stroke="#2B2A33" stroke-width="2.5" stroke-linejoin="round"/><path d="M48.5 13.5l2.5-2.5a2.8 2.8 0 0 1 4 0l2 2a2.8 2.8 0 0 1 0 4l-2.5 2.5z" fill="#FF9A7E" stroke="#2B2A33" stroke-width="2.5" stroke-linejoin="round"/><path d="M33 29l6 6-8.5 2.5z" fill="#FFE7C2" stroke="#2B2A33" stroke-width="2.5" stroke-linejoin="round"/></svg><div class="ll-name">Writing Lab</div><div class="ll-tag">한 문장씩, 내 영어가 자라는 기록</div>';box.appendChild(lg); }
   box.appendChild(el('h1','title','로그인'));
   box.appendChild(el('div','hint','선생님께 받은 아이디와 비밀번호를 입력하세요.'));
   const f1=el('div','field');f1.appendChild(el('div','fl','아이디'));const ni=el('input','in');ni.placeholder='아이디';ni.autocomplete='username';f1.appendChild(ni);
@@ -1616,10 +1617,12 @@ function viewHome(){const _homeBody=w=>{
 function viewPointMenu(){setWide(false);mountView(w=>{
   const bk=el('button','backbtn','◀ 홈으로');bk.onclick=viewHome;w.appendChild(bk);
   const lv=LEVELS.find(l=>l.id===curLevel);
-  w.appendChild(el('h1','title','Pattern Drill · '+lv.name));
-  w.appendChild(el('div','hint',TEACHER_PREVIEW?'Unit을 선택하면 이 학생이 낸 글을 볼 수 있어요.':'챕터에서 Unit을 선택하면 학습이 시작돼요.'));
   const P=TEACHER_PREVIEW?null:loadProg();
+  { const pts=lv.chapters.flatMap(c=>c.points.filter(x=>!x.soon));
+    w.appendChild(trackHeader_('drill','문법 연습 · '+lv.name,TEACHER_PREVIEW?'Unit을 선택하면 이 학생이 낸 글을 볼 수 있어요.':'Unit을 고르면 문법 설명 → 개념 퀴즈 → 단어 배열 → 영작 순서로 진행돼요.',P?pts.filter(x=>P[x.id]).length:0,P?pts.length:0)); }
   const rowsById={};
+  const chapGrid=el('div','chapgrid');w.appendChild(chapGrid);
+  let nextMarked=false; // 아직 안 한 첫 Unit을 "지금 할 차례"로 노랗게 표시해요
   lv.chapters.forEach(c=>{const box=el('div','chapter');box.appendChild(el('div','ch-h',c.t));
     c.points.forEach(p=>{
       if(TEACHER_PREVIEW){
@@ -1633,30 +1636,42 @@ function viewPointMenu(){setWide(false);mountView(w=>{
         box.appendChild(row);return;
       }
       const state={done:!!P[p.id]};
-      const row=el('div','point'+(p.soon?' soon':'')+(state.done?' done':''));
-      const dot=el('div','dot',state.done?'✓':'·');row.appendChild(dot);
+      const isNext=!p.soon&&!state.done&&!nextMarked;if(isNext)nextMarked=true;
+      const row=el('div','point'+(p.soon?' soon':'')+(state.done?' done':'')+(isNext?' next':''));
+      const dot=el('div','dot',state.done?'✓':String(c.points.indexOf(p)+1));row.appendChild(dot);
       row.appendChild(el('div','pt',p.title));
-      const meta=p.soon?null:el('div','meta',state.done?'제출한 글 보기·수정':'퀴즈10·배열15·영작15');
+      const meta=p.soon?null:el('div','meta',state.done?'제출한 글 보기·수정':(isNext?'지금 할 차례':'퀴즈·배열·영작'));
       if(meta)row.appendChild(meta);
       const chapterPoints=c.points.filter(x=>!x.soon);
       if(!p.soon)row.onclick=()=>runDrill(p,{review:state.done,chapterPoints,pointIndex:chapterPoints.indexOf(p)});
       box.appendChild(row);
       if(!p.soon)rowsById[p.id]={row,dot,meta,state,chapterKey:p.id,title:p.title,doneLabel:'제출한 글 보기·수정'};});
-    w.appendChild(box);});
+    chapGrid.appendChild(box);});
   if(!TEACHER_PREVIEW)reconcileDoneFromServer(rowsById);
 });}
 
+/* 목록 화면 머리판(C · 스케치북): 과정 색 바탕 + 큰 아이콘 + 제목 + 설명 + 완료 수 */
+const TRACK_ICON_={
+  drill:'<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5V4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>',
+  para:'<path d="M4 20l1.5-5L16 4.5l3.5 3.5L9 18.5zM14 6.5l3.5 3.5"/>',
+  story:'<path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01"/>'
+};
+function trackHeader_(kind,title,desc,count,total){
+  const h=el('section','trk-head trk-'+kind);
+  h.innerHTML='<span class="th-ic"><svg viewBox="0 0 24 24" fill="none" stroke="#2B2A33" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(TRACK_ICON_[kind]||'')+'</svg></span>'+
+    '<div class="th-t"><h1>'+escH(title)+'</h1><p>'+escH(desc)+'</p></div>'+
+    (total?'<div class="th-n"><b>'+count+'</b><span> / '+total+'</span><small>완료</small></div>':'');
+  return h;
+}
 /* ================= PARAGRAPH MENU ================= */
 function viewParaMenu(){setWide(false);mountView(w=>{
   const bk=el('button','backbtn','◀ 홈으로');bk.onclick=viewHome;w.appendChild(bk);
   const lv=LEVELS.find(l=>l.id===curLevel);
-  w.appendChild(el('h1','title','Paragraph Writing · '+lv.name));
-  w.appendChild(el('div','hint','배운 문법과 연결된 주제로 한 문단을 완성해요. (10문장 이상 · 자동 채점)'));
   const list=(PARA[curLevel]||[]);
-  if(!list.length)w.appendChild(el('div','hint','이 레벨의 주제는 준비 중이에요.'));
-  const box=el('div','chapter');box.appendChild(el('div','ch-h','주제 (Topics)'));
-  // ⚠️ 예전엔 이 목록이 "제출했는지"를 아예 확인하지 않아서(다른 콘텐츠 종류들과 달리) 항상 안 한 것처럼(● 점만) 보였어요.
   const P=loadProg();
+  { const ok=list.filter(t=>!t.soon);w.appendChild(trackHeader_('para','문단 쓰기 · '+lv.name,'배운 문법으로 한 문단을 완성해요. 10문장 이상 · 쓰는 동안 조건을 바로 확인해요.',TEACHER_PREVIEW?0:ok.filter(t=>P['PARA-'+t.id]).length,TEACHER_PREVIEW?0:ok.length)); }
+  if(!list.length)w.appendChild(el('div','hint','이 레벨의 주제는 준비 중이에요.'));
+  const box=el('div','chapter cardlist');box.appendChild(el('div','ch-h','주제 (Topics)'));
   const rowsByTitle={};
   const chapPrefix=t=>(t.chap!=null&&String(t.chap).trim()!==''?('[챕터 '+t.chap+'] '):'');
   list.forEach(t=>{
@@ -1672,8 +1687,8 @@ function viewParaMenu(){setWide(false);mountView(w=>{
     }
     const done=!!P['PARA-'+t.id];const row=el('div','point'+(t.soon?' soon':'')+(done?' done':''));
     const dot=el('div','dot',t.soon?'·':(done?'✓':'●'));row.appendChild(dot);
-    row.appendChild(el('div','pt',chapPrefix(t)+t.title+' — <span style="color:#6b7684;font-weight:600;font-size:13px">'+t.genre+' · 문법: '+t.grammar+'</span>'));
-    const meta=el('div','meta',done?'다시 쓰기':'');row.appendChild(meta);
+    row.appendChild(el('div','pt','<span class="cl-no">'+(t.chap!=null&&String(t.chap).trim()!==''?'챕터 '+escH(t.chap):'주제')+'</span><span class="cl-title">'+escH(t.title)+'</span><span class="cl-tags"><span>'+escH(t.genre||'')+'</span><span>문법 · '+escH(t.grammar||'')+'</span></span>'));
+    const meta=el('div','meta',done?'다시 쓰기':'새 주제');row.appendChild(meta);
     if(!t.soon)row.onclick=()=>runParagraph(t);box.appendChild(row);
     if(!t.soon)rowsByTitle[t.id]={row,dot,meta,chapterKey:'Paragraph Writing',title:t.title,doneLabel:'다시 쓰기'};});
   if(!TEACHER_PREVIEW)reconcileDoneFromServer(rowsByTitle);
@@ -1756,13 +1771,13 @@ function viewExamMenu(){setWide(false);mountView(w=>{
 /* ================= STORY MENU (Story Writing) ================= */
 function viewStoryMenu(){setWide(false);mountView(w=>{
   const bk=el('button','backbtn','◀ 홈으로');bk.onclick=viewHome;w.appendChild(bk);
-  w.appendChild(el('h1','title','Story Writing'));
-  w.appendChild(el('div','hint','그림을 보고 영어로 이야기를 만들어요. (단어 카드 게임 + 발음 듣기)'));
-  // 수행평가와 달리 Story Writing도 학교/반으로 대상을 좁히지 않고, 그 학년 학생 전체에게 보여요.
   const list=(STORY[curLevel]||[]);
-  if(!list.length)w.appendChild(el('div','hint','지금 볼 수 있는 이야기가 없어요.'));
-  const box=el('div','chapter');box.appendChild(el('div','ch-h','Stories'));
   const P=loadProg();
+  { const lvName=(LEVELS.find(l=>l.id===curLevel)||{}).name||'';w.appendChild(trackHeader_('story','그림 이야기'+(lvName?' · '+lvName:''),'단어를 익히고, 그림을 한 장씩 보면서 이야기를 이어 써요.',TEACHER_PREVIEW?0:list.filter(x=>P['ST-'+x.id]).length,TEACHER_PREVIEW?0:list.length)); }
+  if(!list.length)w.appendChild(el('div','hint','지금 볼 수 있는 이야기가 없어요.'));
+  const box=el('div','chapter cardlist story-list');box.appendChild(el('div','ch-h','Stories'));
+  // 그림 4칸 미리보기(선생님이 올린 이야기 그림)
+  const thumbs=st=>{const t=el('div','cl-thumbs');(st.pics||[]).slice(0,4).forEach((pc,i)=>{const c=el('span','');if(pc&&pc.imageUrl){const im=document.createElement('img');im.loading='lazy';im.alt='';im.src=fixDriveImageUrl(pc.imageUrl);c.appendChild(im);}else c.textContent=String(i+1);t.appendChild(c);});return t;};
   const rowsById={};
   list.forEach(s=>{
     const stTitle=s.title||s.titleKo||s.id;
@@ -1776,9 +1791,11 @@ function viewStoryMenu(){setWide(false);mountView(w=>{
       box.appendChild(row);return;
     }
     const done=!!P['ST-'+s.id];const row=el('div','point'+(done?' done':''));
+    row.appendChild(thumbs(s));
     const dot=el('div','dot',done?'✓':'●');row.appendChild(dot);
-    row.appendChild(el('div','pt',(s.title||s.titleKo||s.id)+(s.titleKo?(' — <span style="color:#6b7684;font-weight:600;font-size:13px">'+escH(s.titleKo)+'</span>'):'')));
-    const meta=el('div','meta',done?'다시 풀기':'그림 보고 이야기 쓰기');row.appendChild(meta);
+    const mt=String(s.title||s.titleKo||s.id).match(/^\s*\[([^\]]+)\]\s*(.*)$/);
+    row.appendChild(el('div','pt',(mt?'<span class="cl-no">'+escH(mt[1])+'</span>':'')+'<span class="cl-title">'+escH(mt?mt[2]:(s.title||s.titleKo||s.id))+'</span>'+(s.titleKo&&s.title?'<span class="cl-sub">'+escH(s.titleKo)+'</span>':'')));
+    const meta=el('div','meta',done?'다시 풀기':'새 이야기');row.appendChild(meta);
     row.onclick=()=>runStory(s);box.appendChild(row);
     rowsById[s.id]={row,dot,meta,chapterKey:'Story Writing',title:stTitle,doneLabel:'다시 풀기'};});
   if(!TEACHER_PREVIEW)reconcileDoneFromServer(rowsById);
@@ -4066,6 +4083,9 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     const sents=splitSentences(sub.text);
     const listWrap=el('div');listWrap.style.marginTop='14px';
     listWrap.appendChild(el('div','fl','✍️ 원래 쓴 글 (틀린 부분은 빨간 줄, 고친 표현·해설을 옆에 표시했어요)'));
+    { // 색 뜻 안내(빨강·파랑·보라)
+      const lg=el('div','rw-legend','<span class="lg-r">빨강 · 틀렸어요</span><span class="lg-b">파랑 · 빠졌어요</span><span class="lg-p">보라 · 더 좋은 표현</span>');listWrap.appendChild(lg);
+    }
     // 틀린 부분이 하나도 없는 문장들이 여러 개 연달아 있으면, 예전엔 문장 하나마다 각자 박스가 생겨서 화면이 쓸데없이 길고 답답해 보였어요.
     let plainBuf=[];
     const flushPlain=()=>{
@@ -4414,7 +4434,8 @@ function buildTeacherMenuSidebar(sidebarCol){
     group.appendChild(row);
     return{group,row};
   };
-  const mkMenuBtn=(label,onclick)=>{const b=el('button','tmenu-item',label);b.type='button';b.onclick=onclick;return b;};
+  // 메뉴 이름 앞의 이모지는 빼고(C · 스케치북 디자인), 글자만 보여줘요.
+  const mkMenuBtn=(label,onclick)=>{const clean=String(label).replace(/^[^0-9A-Za-z가-힣(]+/u,'').trim();const b=el('button','tmenu-item',clean);b.type='button';b.onclick=onclick;return b;};
   const menuGroups=el('div','tmenu');
   const homeGroup=mkMenuGroup('홈');
   homeGroup.row.appendChild(mkMenuBtn('🏠 학생 목록',()=>{TEACHER_PREVIEW=null;viewTeacherHome();}));
