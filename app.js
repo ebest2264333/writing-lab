@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02k';
+const APP_VERSION='2026-12-02l';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
