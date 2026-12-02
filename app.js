@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02i';
+const APP_VERSION='2026-12-02j';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -1607,10 +1607,7 @@ function viewHome(){const _homeBody=w=>{
     tr.style.setProperty('--n',String(tr.children.length));
   }
   w.appendChild(tr);
-  if(!TEACHER_PREVIEW){
-    const fbLink=el('button','btn ghost','📋 내 제출 내역 · 선생님 피드백 보기');fbLink.style.marginTop='18px';
-    fbLink.onclick=()=>viewMyFeedback();w.appendChild(fbLink);
-  }
+  if(!TEACHER_PREVIEW)w.appendChild(buildMyReportsSection_());
 };
   if(TEACHER_PREVIEW){teacherMount(_homeBody);}else{setWide(false);mountView(_homeBody);}
 }
@@ -4278,6 +4275,89 @@ function overlayRoster_(subs,roster){
     ['academy','school','schoolGrade','cls'].forEach(k=>{if((x[k]===undefined||x[k]===null||String(x[k]).trim()==='')&&r[k]!==undefined&&r[k]!==null&&String(r[k]).trim()!=='')fill[k]=r[k];});
     return Object.assign({},x,fill);
   });
+}
+/* ===== 학생 홈 "내 리포트" — 첨삭이 끝난 글(학생에게 첨삭이 보이는 글)만 Writing Report로 보여줘요 =====
+ * 왼쪽: 첨삭 끝난 글이 있는 가장 최근 달의 월별 리포트(첨삭이 늘어나면 그 달 리포트에 같이 쌓여요)
+ * 오른쪽: 최근 글별 리포트 3개. 누르면 리포트를 화면 위에 띄워서 보여주고, 거기서 인쇄·PDF 저장도 돼요. */
+function openReportViewer_(makeHtml,title){
+  const ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;z-index:9998;background:rgba(43,42,51,.55);display:flex;align-items:center;justify-content:center;padding:18px';
+  const box=document.createElement('div');
+  box.style.cssText='width:min(980px,100%);height:100%;background:#FFFBF3;border:2px solid #2B2A33;border-radius:22px;display:flex;flex-direction:column;overflow:hidden';
+  const bar=document.createElement('div');
+  bar.style.cssText='display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:2px solid #2B2A33;background:#fff';
+  const tt=el('div','',escH(title||'Writing Report'));tt.style.cssText='flex:1;font-family:var(--round);font-size:19px';
+  const pr=el('button','btn','인쇄 · PDF 저장');pr.type='button';pr.style.cssText='padding:8px 16px;font-size:15px';
+  const cl=el('button','btn ghost','닫기');cl.type='button';cl.style.cssText='padding:8px 16px;font-size:15px';
+  bar.appendChild(tt);bar.appendChild(pr);bar.appendChild(cl);box.appendChild(bar);
+  const msg=el('div','hint','리포트를 만드는 중이에요…');msg.style.cssText='padding:24px';box.appendChild(msg);
+  const fr=document.createElement('iframe');fr.title=title||'Writing Report';fr.style.cssText='flex:1;border:0;width:100%;background:#fff;display:none';
+  box.appendChild(fr);ov.appendChild(box);document.body.appendChild(ov);
+  const close=()=>{try{ov.remove();}catch(e){}};
+  cl.onclick=close;ov.addEventListener('mousedown',e=>{if(e.target===ov)close();});
+  pr.onclick=()=>{try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){}};
+  (async()=>{
+    try{const html=await makeHtml();fr.srcdoc=html;fr.style.display='block';msg.remove();}
+    catch(e){msg.className='fx no';msg.textContent='리포트를 만들지 못했어요: '+String((e&&e.message)||e);}
+  })();
+}
+function buildMyReportsSection_(){
+  const sec=el('section');sec.style.cssText='margin-top:30px;display:flex;flex-direction:column;gap:14px';
+  const head=el('div');head.style.cssText='display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap';
+  head.appendChild(Object.assign(el('h2','','내 리포트'),{}));head.firstChild.style.cssText='margin:0;font-family:var(--round);font-weight:400;font-size:26px';
+  const all=el('button','btn ghost','내 제출 내역 전체 보기');all.type='button';all.style.cssText='padding:7px 14px;font-size:15px';all.onclick=()=>viewMyFeedback();
+  head.appendChild(all);sec.appendChild(head);
+  const body=el('div','hint','리포트를 불러오는 중이에요…');sec.appendChild(body);
+  (async()=>{
+    let subs=[];
+    try{
+      const res=await fetch(SUBMIT_URL+'?view=submissions&studentId='+encodeURIComponent(USER.id)+'&academy='+encodeURIComponent(USER.academy||'')+'&_t='+Date.now(),{cache:'no-store'});
+      const data=await res.json();if(data&&data.ok)subs=data.submissions||[];
+    }catch(e){}
+    // 첨삭이 끝난 글만 (학생에게 첨삭이 보이는 글: AI 첨삭은 정해진 시간이 지나야 보여요)
+    const done=subs.filter(periodReportEligible_).sort((a,b)=>String(b.datetime||'').localeCompare(String(a.datetime||'')));
+    body.innerHTML='';body.className='';
+    if(!done.length){body.className='hint';body.textContent='아직 첨삭이 끝난 글이 없어요. 선생님 첨삭이 끝나면 여기에 리포트가 생겨요.';return;}
+    let cfg={};try{cfg=await fetchReportConfig();}catch(e){}
+    const ctxOf=x=>{const c=wrCtxFor_(x,USER.name||'',USER.academy||'',subs,null,cfg,{});c._sid=String(USER.id);try{c._kind=submissionTypeLabel(x)||'';}catch(e){c._kind='';}return c;};
+    const wrap=el('div');wrap.style.cssText='display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:18px;align-items:stretch';
+    if(window.innerWidth<900)wrap.style.gridTemplateColumns='1fr';
+    // 월별 리포트: 첨삭 끝난 글이 있는 가장 최근 달
+    const ym=String(done[0].datetime||'').slice(0,7);
+    const monthSubs=done.filter(x=>String(x.datetime||'').slice(0,7)===ym).sort((a,b)=>String(a.datetime||'').localeCompare(String(b.datetime||'')));
+    const mNum=Number(ym.slice(5,7))||'';
+    const mon=el('button');mon.type='button';
+    mon.style.cssText='text-align:left;display:flex;flex-direction:column;gap:10px;padding:22px;background:#2B2A33;color:#fff;border:2px solid #2B2A33;border-radius:20px;box-shadow:4px 4px 0 #FFD36B;cursor:pointer;font-family:var(--sans)';
+    mon.innerHTML='<span style="font-size:13px;letter-spacing:.08em;color:#FFD36B">MONTHLY WRITING REPORT</span>'+
+      '<span style="display:flex;align-items:baseline;gap:6px"><span style="font-family:var(--round);font-size:56px;line-height:1">'+mNum+'</span><span style="font-family:var(--round);font-size:24px">월 리포트</span></span>'+
+      '<span style="font-size:15px;color:#E6E3EE">첨삭이 끝난 글 '+monthSubs.length+'편 · 첨삭과 점수를 한 번에</span>'+
+      '<span style="margin-top:auto;align-self:flex-start;font-family:var(--round);font-size:15px;padding:6px 16px;border-radius:999px;background:#FFD36B;color:#2B2A33;border:2px solid #fff">리포트 열기</span>';
+    mon.onclick=()=>openReportViewer_(()=>wrCombineHtml_(monthSubs.map(ctxOf),'',ym),mNum+'월 리포트');
+    wrap.appendChild(mon);
+    // 글별 리포트: 최근 3개
+    const cards=el('div');cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px';
+    const COL={'문법드릴':'#FF9A7E','글쓰기':'#8DB9FF','기사요약':'#7FD6AE','Story Writing':'#FFD36B','수행평가':'#C4AEFF'};
+    const KO={'문법드릴':'문법 연습','글쓰기':'문단 쓰기','기사요약':'기사 요약','Story Writing':'그림 이야기','수행평가':'수행평가'};
+    done.slice(0,3).forEach(x=>{
+      const k0=String(submissionTypeLabel(x)||x.chapter||'');
+      const kind=/story/i.test(k0)?'Story Writing':/article|기사/i.test(k0)?'기사요약':/수행|exam|performance/i.test(k0)?'수행평가':/paragraph|글쓰기|문단/i.test(k0)?'글쓰기':/pattern|drill|문법/i.test(k0)?'문법드릴':k0;
+      let fixes=0;
+      try{const fb=parseAiFeedback(x.aiFeedback);splitSentences(String(x.text||'')).forEach((t,i)=>{const o=fb.sentences[i]||fb.sentences[String(i)];if(o&&Array.isArray(o.errors))fixes+=cleanSentenceErrors_(t,[o.errors]).length;});}catch(e){}
+      let rw=false;try{rw=!!writingReportPair_(x,subs).rewrite;}catch(e){}
+      const d=String(x.datetime||'');
+      const c=el('button');c.type='button';
+      c.style.cssText='text-align:left;display:flex;flex-direction:column;background:#fff;border:2px solid #2B2A33;border-radius:18px;overflow:hidden;cursor:pointer;padding:0;font-family:var(--sans);color:#2B2A33';
+      c.innerHTML='<span style="display:flex;justify-content:space-between;gap:8px;padding:12px 16px;background:'+(COL[kind]||'#C4AEFF')+';border-bottom:2px solid #2B2A33"><span style="font-family:var(--round);font-size:15px">'+escH(KO[kind]||kind||'글')+'</span><span style="font-size:13px">'+escH(d.slice(5,7)+'.'+d.slice(8,10))+'</span></span>'+
+        '<span style="padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;flex:1">'+
+        '<span style="font-size:16px;font-weight:700;line-height:1.35;word-break:keep-all">'+escH(x.point||x.topic||x.chapter||'')+'</span>'+
+        '<span style="display:flex;flex-wrap:wrap;gap:6px"><span style="font-size:13px;padding:2px 10px;border-radius:999px;background:#F4EEE0">고친 곳 '+fixes+'개</span><span style="font-size:13px;padding:2px 10px;border-radius:999px;background:'+(rw?'#C8EEDB':'#F4EEE0')+'">'+(rw?'다시 쓰기 완료':'다시 쓰기 전')+'</span></span>'+
+        '<span style="margin-top:auto;font-family:var(--round);font-size:14.5px;color:#1D4ED8">리포트 보기</span></span>';
+      c.onclick=()=>openReportViewer_(()=>buildWritingReportHtml_(ctxOf(x)),(x.point||x.topic||'Writing Report'));
+      cards.appendChild(c);
+    });
+    wrap.appendChild(cards);body.appendChild(wrap);
+  })();
+  return sec;
 }
 function submissionTypeLabel(s){
   if(s&&s.type)return s.type;
