@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02b';
+const APP_VERSION='2026-12-02c';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -37,7 +37,35 @@ let fbSignedIn=false;
 let _viewUnsubs=[];
 function trackViewUnsub(unsub){ if(typeof unsub==='function') _viewUnsubs.push(unsub); }
 function clearViewUnsubs(){ _viewUnsubs.forEach(fn=>{try{fn();}catch(e){}}); _viewUnsubs=[]; }
+/* 서버(SUBMIT_URL)로 가는 모든 요청에 로그인 토큰을 자동으로 붙여요. 서버는 이 토큰으로 누가 보냈는지(학생/선생님/관리자) 직접 확인해요.
+ * 새로고침 직후엔 Firebase가 로그인 상태를 되살리는 데 잠깐 걸려서, 그때까지(최대 5초) 기다렸다가 보내요. */
+let _authReadyResolve=null;const AUTH_READY=new Promise(r=>{_authReadyResolve=r;});
+const waitAuthReady_=()=>Promise.race([AUTH_READY,new Promise(r=>setTimeout(r,5000))]);
+let _authExpiredShown=false;
+function handleAuthExpired_(){
+  if(_authExpiredShown)return;
+  if(typeof USER==='undefined'||!USER||!USER.id)return;
+  _authExpiredShown=true;
+  try{fbAuth.signOut();}catch(e){}
+  try{localStorage.removeItem('ewl2_session');}catch(e){}
+  alert('로그인이 만료됐어요. 아이디와 비밀번호로 다시 로그인해주세요.');
+  location.reload();
+}
+const _rawFetch=window.fetch.bind(window);
+window.fetch=async function(input,init){
+  const url=String((input&&input.url)||input);
+  if(!SUBMIT_URL||url.indexOf(SUBMIT_URL)!==0)return _rawFetch(input,init);
+  init=Object.assign({},init||{});
+  if(init.mode==='no-cors')delete init.mode; // 토큰을 붙이려면 일반(cors) 요청이어야 해요
+  await waitAuthReady_();
+  const u=fbAuth.currentUser;
+  if(u){try{const t=await u.getIdToken();init.headers=Object.assign({},init.headers||{},{Authorization:'Bearer '+t});}catch(e){}}
+  const res=await _rawFetch(input,init);
+  if(res.status===401)handleAuthExpired_();
+  return res;
+};
 fbAuth.onAuthStateChanged(user=>{
+  if(_authReadyResolve){_authReadyResolve();_authReadyResolve=null;}
   fbSignedIn=!!user;
   if(user){ startRealtimeContent(); }
   else { stopRealtimeContent(); }
@@ -1418,17 +1446,6 @@ function applyClassLevel(cls){
   const id=CLASS_LEVELS[String(cls||'').trim()];
   if(id&&LEVELS.some(l=>l.id===id))curLevel=id;
 }
-/* 로그인 자체(아이디/비밀번호 대조)는 지금처럼 로컬에서 명단(ROSTER)으로 처리하고, 그 직후에 "실시간 구독용" 파이어베이스 로그인을 한 번 더 시도해요. */
-async function signInFirebaseRealtime(id,password){
-  try{
-    const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'mintToken',id,password})});
-    const data=await res.json();
-    if(!data||!data.ok||!data.customToken)throw new Error((data&&data.error)||'토큰을 받지 못했어요.');
-    await fbAuth.signInWithCustomToken(data.customToken);
-  }catch(e){
-    console.warn('실시간 연동용 로그인에 실패했어요 — 실시간 업데이트 없이 계속 진행해요:',e);
-  }
-}
 function viewLogin(){setWide(false);mountView(w=>{
   const box=el('div','login-box');
   box.appendChild(el('h1','title','로그인'));
@@ -1442,41 +1459,37 @@ function viewLogin(){setWide(false);mountView(w=>{
     if(!idv){fx.className='fx no';fx.textContent='아이디를 입력하세요.';ni.focus();return;}
     if(!pwv){fx.className='fx no';fx.textContent='비밀번호를 입력하세요.';pi.focus();return;}
     b.disabled=true;const prevLabel=b.textContent;b.textContent='확인 중…';fx.className='fx';fx.textContent='';
-    let students=null,teachers=null;
-    try{const r=await fetchRoster();students=r.students;teachers=r.teachers;}
-    catch(e){const c=loadRosterCache();students=c.students||[];teachers=c.teachers||[];}
+    // 아이디·비밀번호는 서버에서만 확인해요(비밀번호 목록을 화면으로 받아오지 않아요).
+    let data=null;
+    try{const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'mintToken',id:idv,password:pwv})});data=await res.json();}catch(e){}
+    const stop=(msg,clearPw)=>{b.disabled=false;b.textContent=prevLabel;fx.className='fx no';fx.textContent=msg;if(clearPw){pi.value='';pi.focus();}};
+    if(!data)return stop('서버에 연결할 수 없어요. 인터넷 연결을 확인하거나 선생님께 문의하세요.');
+    if(!data.ok||!data.customToken)return stop(data.error||'로그인하지 못했어요.',/비밀번호/.test(String(data.error||'')));
+    try{await fbAuth.signInWithCustomToken(data.customToken);}catch(e){return stop('로그인 처리 중 문제가 생겼어요. 다시 시도해주세요.');}
     b.disabled=false;b.textContent=prevLabel;
-    if((!students||!students.length)&&(!teachers||!teachers.length)){
-      fx.className='fx no';fx.textContent='계정 목록을 불러올 수 없어요. 인터넷 연결을 확인하거나 선생님께 문의하세요.';return;
-    }
-    const tmatch=(teachers||[]).find(s=>String(s.id||'').toLowerCase()===idv.toLowerCase());
-    if(tmatch){
-      if(String(tmatch.pw||'')!==pwv){fx.className='fx no';fx.textContent='비밀번호가 올바르지 않아요.';pi.value='';pi.focus();return;}
-      USER.id=tmatch.id;USER.name=tmatch.name||tmatch.id;USER.role='teacher';
-      USER.academy=tmatch.academy||'';USER.isAdmin=!!String(tmatch.isAdmin||'').trim();USER.isAcademyAdmin=!!String(tmatch.isAcademyAdmin||'').trim();
+    const u=data.user||{};
+    rosterLoading=null;_authExpiredShown=false;
+    if(u.role==='teacher'){
+      USER.id=u.id;USER.name=u.name||u.id;USER.role='teacher';
+      USER.academy=u.academy||'';USER.isAdmin=!!String(u.isAdmin||'').trim();USER.isAcademyAdmin=!!String(u.isAcademyAdmin||'').trim();
       saveSession();applySessionUI();
-      signInFirebaseRealtime(idv,pwv);
       fx.className='';fx.textContent='';
       viewTeacherHome();
       return;
     }
-    const match=(students||[]).find(s=>String(s.id||'').toLowerCase()===idv.toLowerCase());
-    if(!match||studentStatus(match)==='퇴원'){fx.className='fx no';fx.textContent='아이디를 확인해주세요.';return;}
-    if(String(match.pw||'')!==pwv){fx.className='fx no';fx.textContent='비밀번호가 올바르지 않아요.';pi.value='';pi.focus();return;}
-    if(studentStatus(match)==='휴원'){fx.className='fx no';fx.textContent='휴원 중이에요. 선생님께 문의해주세요.';return;}
-    USER.id=match.id;USER.name=match.name||match.id;USER.role='student';
-    USER.school=match.school||'';USER.schoolGrade=match.schoolGrade||'';USER.cls=match.cls||'';USER.academy=match.academy||'';
-    USER.isTestAccount=!!String(match.isTestAccount||'').trim();
+    USER.id=u.id;USER.name=u.name||u.id;USER.role='student';
+    USER.school=u.school||'';USER.schoolGrade=u.schoolGrade||'';USER.cls=u.cls||'';USER.academy=u.academy||'';
+    USER.isTestAccount=!!String(u.isTestAccount||'').trim();
+    fetchRoster().then(()=>{applyClassLevel(USER.cls);}).catch(()=>{});
     applyClassLevel(USER.cls);
     saveSession();applySessionUI();
-    signInFirebaseRealtime(idv,pwv);
     fx.className='';fx.textContent='';
     viewHome();
   };
   b.onclick=go;pi.addEventListener('keydown',e=>{if(e.key==='Enter')go();});ni.addEventListener('keydown',e=>{if(e.key==='Enter')pi.focus();});
   w.appendChild(box);
   setTimeout(()=>ni.focus(),60);
-  fetchRoster().catch(()=>{});
+  if(window._reloginNotice){fx.className='fx';fx.textContent='보안이 강화돼서 한 번 다시 로그인해야 해요. 아이디와 비밀번호를 입력해주세요.';window._reloginNotice=false;}
 });}
 
 /* ================= HOME ================= */
@@ -9114,6 +9127,8 @@ window.addEventListener('hashchange',()=>{
   }else{
     await loadLiveContent();
   }
+  await waitAuthReady_();
+  if(loadSession()&&!fbAuth.currentUser){try{localStorage.removeItem('ewl2_session');}catch(e){}window._reloginNotice=true;}
   const sess=loadSession();
   if(sess&&sess.id){
     USER=Object.assign({id:'',name:'',role:'student',school:'',schoolGrade:'',cls:'',academy:'',isAdmin:false,isAcademyAdmin:false,isTestAccount:false},sess);
