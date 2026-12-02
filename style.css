@@ -557,3 +557,11 @@
   .opt{font-family:var(--sans);font-size:17.5px}
   .notebox{font-size:17px;line-height:1.7}
   .tmenu-item{font-weight:600;font-size:15px;color:var(--ink)}
+
+  /* 학습 단계 표시 */
+  .deck-steps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+  .deck-steps .ds{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:14px;padding:6px 13px 6px 7px;border:2px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink)}
+  .deck-steps .ds i{font-style:normal;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink);background:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+  .deck-steps .ds.done{background:#C8EEDB}
+  .deck-steps .ds.now{background:#FFD36B;box-shadow:3px 3px 0 var(--ink)}
+  @media(max-width:620px){.deck-steps .ds{font-size:12.5px;padding:4px 10px 4px 5px}}
