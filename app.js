@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02a';
+const APP_VERSION='2026-12-02b';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -1036,6 +1036,51 @@ function mergePara(){const CHMAP={'PW-can':4,'PW-perfect':2,'PW-if':10};
 
 /* ================= ARTICLE (기사 요약) ================= */
 /* 공개 대상(학교/학년/반) 매칭 — 값이 비어있으면 제한 없음(전체 공개), 쉼표로 여러 값 지정 가능 */
+/* AI나 사람이 대상 칸을 제각각 적어도("중학교 3학년", "중 3", "5학년", "전체", "초등학교") 같은 형식으로 맞춰요. */
+const TARGET_ALL_RE=/^(전체|모두|전원|전학년|전체반|전체학년|all|any|everyone|-|없음|해당없음)$/i;
+const TARGET_STAGE_ONLY_RE=/^(초|중|고|초등|중등|고등|초등학교|중학교|고등학교|초등부|중등부|고등부|초등학생|중학생|고등학생)$/;
+function splitTargetList_(v){
+  return String(v==null?'':v).replace(/(\d)\s+(?=[초중고\d])/g,'$1,').split(/[,，、\/·\n]|\s+및\s+|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);
+}
+function normGradeOne_(x){
+  const s=String(x||'').replace(/\s+/g,'');
+  if(!s||TARGET_ALL_RE.test(s)||TARGET_STAGE_ONLY_RE.test(s))return '';
+  const g=s.match(/^(?:grade|g)(\d{1,2})$/i);
+  if(g){const k=+g[1];return k<=6?'초'+k:k<=9?'중'+(k-6):'고'+(k-9);}
+  const n=(s.match(/\d+/)||[''])[0];if(!n)return s;
+  const st=/초/.test(s)?'초':/중/.test(s)?'중':/고/.test(s)?'고':'';
+  return st?st+n:n;
+}
+function normGradeList_(v){return [...new Set(splitTargetList_(v).map(normGradeOne_).filter(Boolean))].join(', ');}
+function normSchoolOne_(x){
+  const s=String(x||'').replace(/\s+/g,'');
+  if(!s||TARGET_ALL_RE.test(s)||TARGET_STAGE_ONLY_RE.test(s))return '';
+  return s.replace(/초등학교$/,'초').replace(/중학교$/,'중').replace(/고등학교$/,'고');
+}
+function normSchoolList_(v){return [...new Set(splitTargetList_(v).map(normSchoolOne_).filter(Boolean))].join(', ');}
+function normPlainList_(v){return [...new Set(String(v==null?'':v).split(/[,，、\n]/).map(x=>x.trim()).filter(x=>x&&!TARGET_ALL_RE.test(x.replace(/\s+/g,''))))].join(', ');}
+/* 레벨 칸에 "중1"·"LEVEL 3"·"L2" 중 무엇이 적혀 있든 레벨 id(L2 등)로 바꿔요. 못 찾으면 그대로 둬요. */
+function normLevelId_(v){
+  const s=String(v==null?'':v).trim();if(!s)return '';
+  const L=(typeof LEVELS_DATA!=='undefined'&&Array.isArray(LEVELS_DATA))?LEVELS_DATA:[];
+  if(L.some(l=>String(l.id)===s))return s;
+  const k=s.replace(/\s+/g,'').toLowerCase();
+  const hit=L.find(l=>String(l.id).toLowerCase()===k)||L.find(l=>String(l.name||'').replace(/\s+/g,'').toLowerCase()===k)
+    ||L.find(l=>String(l.book||'').replace(/\s+/g,'').toLowerCase()===k)||L.find(l=>normGradeOne_(l.name)&&normGradeOne_(l.name)===normGradeOne_(s));
+  return hit?String(hit.id):s;
+}
+/* 받아온 컨텐츠의 레벨·대상 칸을 위 형식으로 맞춰요(예전에 AI가 다르게 채워서 학생에게 안 보이던 글도 보이게 돼요). */
+function normalizeContentTargets_(arr){
+  (arr||[]).forEach(g=>{
+    if(!g||typeof g!=='object')return;
+    if(g.level!=null&&g.level!=='')g.level=normLevelId_(g.level);
+    if(g.targetSchool!=null)g.targetSchool=normSchoolList_(g.targetSchool);
+    if(g.targetSchoolGrade!=null)g.targetSchoolGrade=normGradeList_(g.targetSchoolGrade);
+    if(g.targetGrade!=null)g.targetGrade=normGradeList_(g.targetGrade);
+    if(g.targetClass!=null)g.targetClass=normPlainList_(g.targetClass);
+    if(g.targetAcademy!=null)g.targetAcademy=normPlainList_(g.targetAcademy);
+  });
+}
 function matchAudience(target,val){
   const t=String(target||'').trim();
   if(!t)return true;
@@ -1074,14 +1119,15 @@ function visibleToUser(item){
   const school=TEACHER_PREVIEW?TEACHER_PREVIEW.school:USER.school;
   const grade=TEACHER_PREVIEW?TEACHER_PREVIEW.schoolGrade:USER.schoolGrade;
   const cls=TEACHER_PREVIEW?TEACHER_PREVIEW.cls:USER.cls;
-  return matchAudienceSchool(item.targetSchool,school)&&matchAudienceGrade(item.targetSchoolGrade,school,grade)&&matchAudience(item.targetClass,cls);
+  const academy=TEACHER_PREVIEW?TEACHER_PREVIEW.academy:USER.academy;
+  return matchAudience(item.targetAcademy,String(academy||'').trim())&&matchAudienceSchool(item.targetSchool,school)&&matchAudienceGrade(item.targetSchoolGrade,school,grade)&&matchAudience(item.targetClass,cls);
 }
 function toArticlePoint(g){
   const rawConds=(g.conds&&g.conds.length)?g.conds:parseCondText(g.condText);
   const conds=condsToTests(rawConds);
   const vocab=(g.vocab&&g.vocab.length)?g.vocab:parseEnKoLines(g.vocabText);
   return {id:g.id,level:g.level,title:g.title,source:g.source||'',body:g.body||'',vocab,prompt:g.prompt||'',conds,
-    targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||'',images:g.images||''};
+    targetAcademy:g.targetAcademy||'',targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||'',images:g.images||''};
 }
 const ARTICLE={};
 function mergeArticle(){
@@ -1100,7 +1146,7 @@ function toExamPoint(g){
   const conds=condsToTests(rawConds);
   return {id:g.id,level:g.level,title:g.title,prompt:g.prompt||'',conds,
     evalCriteria:g.evalCriteria||g.evalAreaText||'',
-    targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||'',images:g.images||'',
+    targetAcademy:g.targetAcademy||'',targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||'',images:g.images||'',
     mindmapText:g.mindmapText||'',tableText:g.tableText||'',frameText:g.frameText||'',grammarSwapText:g.grammarSwapText||''};
 }
 const EXAM={};
@@ -1126,7 +1172,7 @@ function toStoryTopic(g){
   }));
   return {id:g.id,level:g.level,title:g.title||'',titleKo:g.titleKo||'',intro:g.intro||'',sampleText:g.sampleText||'',pics,
     minWords:Number(g.minWords||0)||0,
-    targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||''};
+    targetAcademy:g.targetAcademy||'',targetSchool:g.targetSchool||'',targetSchoolGrade:g.targetSchoolGrade||g.targetGrade||'',targetClass:g.targetClass||''};
 }
 /* 선생님이 Story Writing 제목 앞에 "[1-2]"처럼 번호를 붙여서 순서를 관리하고 계셔서, 그 번호 기준으로 정렬해요. */
 function storyTitleSortKey(title){
@@ -1316,7 +1362,28 @@ function mountView(build){
 }
 
 /* ================= LOGIN ================= */
-let ROSTER=null,TEACHERS=null,rosterLoading=null;
+let ROSTER=null,TEACHERS=null,rosterLoading=null,ACADEMIES=[];
+/* 학원 드롭다운에 쓸 목록 — 전체 관리자가 "🏫 학원 관리"에서 정해둔 목록이 있으면 그걸, 없으면 명단에 있는 학원 이름들을 써요. */
+function academyOptions_(){
+  const set=new Set((ACADEMIES||[]).map(x=>String(x||'').trim()).filter(Boolean));
+  if(!set.size)(ROSTER||[]).concat(TEACHERS||[]).forEach(r=>{const a=String((r&&r.academy)||'').trim();if(a)set.add(a);});
+  return [...set].sort((a,b)=>a.localeCompare(b,'ko'));
+}
+function buildAcademySelect_(cur,emptyLabel){
+  const sel=el('select','in');sel.style.cssText='padding:10px;font-size:14px;border-radius:10px';
+  const base=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
+  const fill=()=>{
+    const keep=base.get.call(sel);sel.innerHTML='';
+    const o0=el('option');o0.value='';o0.textContent=emptyLabel||'선택 안 함';sel.appendChild(o0);
+    academyOptions_().forEach(v=>{const o=el('option');o.value=v;o.textContent=v;sel.appendChild(o);});
+    base.set.call(sel,keep);
+  };
+  const ensure=v=>{v=String(v==null?'':v).trim();if(v&&!Array.from(sel.options).some(o=>o.value===v)){const o=el('option');o.value=v;o.textContent=v+' (학원 목록에 없음)';sel.appendChild(o);}return v;};
+  Object.defineProperty(sel,'value',{configurable:true,get(){return base.get.call(sel);},set(v){base.set.call(sel,ensure(v));}});
+  fill();sel.value=cur||'';
+  sel._refill=()=>{const v=sel.value;fill();sel.value=v;};
+  return sel;
+}
 let CLASS_LEVELS={};
 function loadRosterCache(){try{return JSON.parse(store.get('ewl2_roster')||'{}')}catch(e){return {}}}
 function saveRosterCache(students,teachers,classLevels){try{store.set('ewl2_roster',JSON.stringify({students:students||[],teachers:teachers||[],classLevels:classLevels||{}}));}catch(e){}}
@@ -1340,6 +1407,7 @@ function fetchRoster(){
     if(!data||!data.ok||!Array.isArray(data.students))throw new Error('BAD_DATA');
     ROSTER=data.students;TEACHERS=Array.isArray(data.teachers)?data.teachers:[];
     CLASS_LEVELS=(data.classLevels&&typeof data.classLevels==='object')?data.classLevels:{};
+    ACADEMIES=Array.isArray(data.academies)?data.academies:[];
     saveRosterCache(ROSTER,TEACHERS,CLASS_LEVELS);
     return {students:ROSTER,teachers:TEACHERS};
   })().catch(err=>{rosterLoading=null;throw err;});
@@ -1740,6 +1808,67 @@ function zoomToScale(zoom){
   if(!z||isNaN(z))z=100;
   if(z<30)z=30; if(z>400)z=400;
   return z/100;
+}
+/* 한 장에 장면이 여러 개 있는 그림을 나눌 위치를 찾아요. n: 조각 수, dir: 'h'(좌우로 나란히) / 'v'(위아래로) / 'grid'(2x2).
+ * 똑같은 간격 위치 근처(±18%)에서 색이 가장 고른 줄(장면 사이 흰 띠·검은 선)을 찾아 그 띠의 가운데를 자르고, 조각마다 바깥 여백을 걷어내요.
+ * 고른 줄이 없으면(띠 없이 붙어 있는 그림) 원래처럼 똑같은 간격으로 잘라요. 돌려주는 값: 원본 픽셀 기준 [{x,y,w,h}]. */
+function splitImageRects_(img,n,dir){
+  const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height;
+  const sc=Math.min(1,700/Math.max(W,H));
+  const cw=Math.max(1,Math.round(W*sc)),ch=Math.max(1,Math.round(H*sc));
+  let data=null;
+  try{const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const c2=cv.getContext('2d');c2.drawImage(img,0,0,cw,ch);data=c2.getImageData(0,0,cw,ch).data;}catch(e){data=null;}
+  const lum=(x,y)=>{const k=(y*cw+x)*4;return 0.299*data[k]+0.587*data[k+1]+0.114*data[k+2];};
+  // 한 줄(세로줄 또는 가로줄)의 밝기 흩어짐 — 작을수록 색이 고른 줄이에요
+  const lineStat=(vertical,pos,from,to)=>{let s1=0,s2=0,c=0;const step=Math.max(1,Math.floor((to-from)/160));
+    for(let t=from;t<to;t+=step){const v=vertical?lum(pos,t):lum(t,pos);s1+=v;s2+=v*v;c++;}
+    const m=c?s1/c:0;return {sd:Math.sqrt(Math.max(0,s2/c-m*m)),mean:m};};
+  // [from,to) 구간을 k조각으로 나눌 경계(축소본 좌표)를 찾아요
+  const findCuts=(vertical,len,k,cross0,cross1)=>{
+    const cuts=[];
+    for(let i=1;i<k;i++){
+      const ideal=Math.round(len*i/k),win=Math.round(len/k*0.18);
+      if(!data){cuts.push(ideal);continue;}
+      let best=ideal,bestSd=1e9;const sds={};
+      for(let pos=Math.max(1,ideal-win);pos<=Math.min(len-2,ideal+win);pos++){const st=lineStat(vertical,pos,cross0,cross1);sds[pos]=st.sd;
+        const sd=st.sd+Math.abs(pos-ideal)/Math.max(1,win)*2; // 같은 정도면 원래 위치에 가까운 쪽
+        if(sd<bestSd){bestSd=sd;best=pos;}}
+      if(sds[best]>14){cuts.push(ideal);continue;} // 고른 띠가 없으면 똑같은 간격으로
+      // 고른 띠의 양 끝을 찾아 가운데에서 잘라요
+      let a=best,b=best;const lim=sds[best]+6;
+      while(a-1>=Math.max(1,ideal-win)&&sds[a-1]!=null&&sds[a-1]<=lim)a--;
+      while(b+1<=Math.min(len-2,ideal+win)&&sds[b+1]!=null&&sds[b+1]<=lim)b++;
+      cuts.push(Math.round((a+b)/2));
+    }
+    return cuts;
+  };
+  // 바깥 배경색: 그림 네 변의 평균 밝기
+  const bgMean=data?((lineStat(false,0,0,cw).mean+lineStat(false,ch-1,0,cw).mean+lineStat(true,0,0,ch).mean+lineStat(true,cw-1,0,ch).mean)/4):255;
+  // 조각 바깥쪽의 고른 여백(띠 남은 부분, 흰 테두리)을 걷어내요 — 한 변에서 최대 25%까지만
+  const trim=r=>{
+    if(!data)return r;
+    let {x,y,w,h}=r;
+    const uni=(vertical,pos,f,t)=>{const st=lineStat(vertical,pos,f,t);return st.sd<8&&Math.abs(st.mean-bgMean)<22;}; // 바깥 배경색과 같은 고른 줄만 걷어내요(그림 속 하늘 같은 단색 부분은 남겨요)
+    let g=0;while(g<w*0.25&&uni(true,x,y,y+h)){x++;w--;g++;}
+    g=0;while(g<w*0.25&&uni(true,x+w-1,y,y+h)){w--;g++;}
+    g=0;while(g<h*0.25&&uni(false,y,x,x+w)){y++;h--;g++;}
+    g=0;while(g<h*0.25&&uni(false,y+h-1,x,x+w)){h--;g++;}
+    return {x,y,w:Math.max(1,w),h:Math.max(1,h)};
+  };
+  let rects=[];
+  if(dir==='grid'){
+    const xs=[0].concat(findCuts(true,cw,2,0,ch),[cw]),ys=[0].concat(findCuts(false,ch,2,0,cw),[ch]);
+    for(let r=0;r<2;r++)for(let c=0;c<2;c++)rects.push({x:xs[c],y:ys[r],w:xs[c+1]-xs[c],h:ys[r+1]-ys[r]});
+  }else if(dir==='h'){
+    const xs=[0].concat(findCuts(true,cw,n,0,ch),[cw]);
+    for(let i=0;i<n;i++)rects.push({x:xs[i],y:0,w:xs[i+1]-xs[i],h:ch});
+  }else{
+    const ys=[0].concat(findCuts(false,ch,n,0,cw),[ch]);
+    for(let i=0;i<n;i++)rects.push({x:0,y:ys[i],w:cw,h:ys[i+1]-ys[i]});
+  }
+  rects=rects.map(trim);
+  // 축소본 좌표 → 원본 좌표
+  return rects.map(r=>({x:Math.round(r.x/sc),y:Math.round(r.y/sc),w:Math.max(1,Math.min(W-Math.round(r.x/sc),Math.round(r.w/sc))),h:Math.max(1,Math.min(H-Math.round(r.y/sc),Math.round(r.h/sc)))}));
 }
 /* 그림을 어느 부분이 보이도록 자를지, 클릭·드래그로 자유롭게 고를 수 있는 크롭 선택기예요. */
 function buildCropPicker(pic,getUrl,size,onChange){
@@ -2332,7 +2461,7 @@ const WR_CSS_ELEM=
   ".wr-card{border:1.5px solid #DDD6C8;border-radius:14px;padding:6px 16px;margin-top:16px;background:#fff}.wr-card .r{display:flex;gap:10px;padding:10px 0;align-items:baseline}.wr-card .r+.r{border-top:1px solid #E7E1D4}"+
   ".wr-card .r.g{display:grid;grid-template-columns:1.6fr 1fr 1fr 1.3fr}.wr-card .k{font-family:Jua,sans-serif;font-size:14px;color:#6E675A;margin-right:10px}.wr-card .v{font-size:15px;font-weight:700}.wr-card .topic .v{font-family:Jua,'Noto Sans KR',sans-serif;font-size:20px;font-weight:400}"+
   ".wr-h{break-after:avoid;page-break-after:avoid;font-family:Jua,'Noto Sans KR',sans-serif;font-size:22px;font-weight:400;margin:24px 0 10px}.wr-h b{font-weight:400;color:#8A8274;margin-left:2px}"+
-  ".wr-pics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.wr-pics .p{border:1.5px solid #DDD6C8;border-radius:14px;padding:5px;background:#fff;aspect-ratio:4/3}.wr-pics .p div{width:100%;height:100%;border-radius:10px;overflow:hidden}.wr-pics img{width:100%;height:100%;object-fit:cover;display:block}"+
+  ".wr-pics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.wr-pics .p{border:1.5px solid #DDD6C8;border-radius:14px;padding:5px;background:#fff;aspect-ratio:1/1}.wr-pics .p div{width:100%;height:100%;border-radius:10px;overflow:hidden}.wr-pics img{width:100%;height:100%;object-fit:cover;display:block}"+
   ".wr-final{border:2px solid #4DB380;border-radius:16px;padding:18px 22px;background:#fff;break-inside:avoid}.wr-final h3{font-family:Jua,'Noto Sans KR',sans-serif;font-weight:400;color:#0E6B3A;font-size:20px;margin:0 0 8px}.wr-final p{margin:0 0 6px;font-size:15px;line-height:1.85}"+
   ".wr-cmt{background:#EAF2FD;border-radius:16px;padding:16px 20px;font-size:14.5px;line-height:1.85;break-inside:avoid}.wr-cmt p{margin:0 0 8px}"+
   ".wr-card2{margin-bottom:12px}.wr-card2 .wr-sent{border:1.5px solid #DDD6C8;border-radius:16px;padding:12px 16px 4px;margin-bottom:10px;background:#fff}.wr-sent .no{font-family:Jua,sans-serif;font-size:17px;color:#9A917F;min-width:30px}"+
@@ -2436,7 +2565,7 @@ function buildWritingReportHtml_(ctx){
     // 완성된 글이 리포트 맨 앞에 와요(번호도 01번). 나머지는 기존 순서 그대로예요.
     const finalHtml=hd('완성된 글')+'<div class="wr-final"><h3>'+escH(ctx.topic)+'</h3>'+(ctx.finalText?wrParagraphs_(ctx.finalText):'<p style="color:#8A93A5">(아직 완성된 글이 없어요)</p>')+'</div>';
     const drillHtml=ctx.drill?(hd('문제 풀이 결과')+wrDrillHtml_(ctx.drill)):'';
-    const picsHtml=(ctx.pics&&ctx.pics.length)?(hd('그림 보고 쓰기')+'<div class="wr-pics">'+ctx.pics.map(p=>'<div class="p"><div><img src="'+escH(p.imageUrl)+'" style="object-position:'+escH(p.crop||'center center')+';transform:scale('+((Number(p.zoom)||100)/100)+')" alt=""></div></div>').join('')+'</div>'):'';
+    const picsHtml=(ctx.pics&&ctx.pics.length)?(hd('그림 보고 쓰기')+'<div class="wr-pics">'+ctx.pics.map(p=>'<div class="p"><div style="background:#000"><img src="'+escH(p.imageUrl)+'" style="object-position:'+escH(p.crop||'center center')+';transform-origin:'+escH(p.crop||'center center')+';transform:scale('+zoomToScale(p.zoom)+')" alt=""></div></div>').join('')+'</div>'):'';
     const brainHtml=ctx.brain?(hd('생각 지도 (마인드맵)')+wrBrainHtml_(ctx.brain)):'';
     body='<div class="wr-head"><div><div class="dots"><i style="background:#E8736B"></i><i style="background:#3DB56F"></i><i style="background:#4C9BE8"></i></div><div class="eyebrow">WRITING-LAB · REPORT</div><h1>Writing Report</h1></div>'+wrLogoHtml_(ctx)+'</div>'+
       '<div class="wr-card"><div class="r topic"><span class="k">주제</span><span class="v">'+escH(ctx.topic)+'</span></div><div class="r g"><div><span class="k">이름</span><span class="v">'+escH(ctx.name)+'</span></div><div><span class="k">반</span><span class="v">'+escH(ctx.cls||'-')+'</span></div><div><span class="k">레벨</span><span class="v">'+escH((ctx.level||'-').replace(/^Level\s*/i,''))+'</span></div><div><span class="k">날짜</span><span class="v">'+escH(ctx.date)+'</span></div></div></div>'+
@@ -4244,6 +4373,7 @@ function buildTeacherMenuSidebar(sidebarCol){
   if(USER.isAdmin||USER.isAcademyAdmin){
     const adminGroup=mkMenuGroup(USER.isAdmin?'운영 관리 (전체 관리자)':'운영 관리 (학원 관리자 · '+(USER.academy||'우리 학원')+')');
     if(USER.isAdmin)adminGroup.row.appendChild(mkMenuBtn('🏷️ 레벨 관리',()=>viewLevelManage()));
+    if(USER.isAdmin)adminGroup.row.appendChild(mkMenuBtn('🏫 학원 관리',()=>viewAcademyManage()));
     adminGroup.row.appendChild(mkMenuBtn('👥 학생 명단 관리',()=>viewStudentManage()));
     adminGroup.row.appendChild(mkMenuBtn('🧾 리포트 설정 (로고·양식)',()=>viewReportSettings()));
     adminGroup.row.appendChild(mkMenuBtn('🧑‍🏫 선생님 계정 관리',()=>viewTeacherManage()));
@@ -4784,6 +4914,64 @@ function viewReportStudentSubmissions(studentId,studentName,subs,backFn){teacher
 });}
 
 /* ================= 선생님용 컨텐츠 추가 ================= */
+/* 컨텐츠 폼의 레벨·대상 칸 — 드롭다운/칩으로 고르고, AI가 채운 값도 들어올 때 자동으로 형식을 맞춰요. */
+function aiHintOf_(f){
+  if(f.type==='level')return '레벨 id 하나만: '+((typeof LEVELS_DATA!=='undefined'&&LEVELS_DATA)||[]).map(l=>l.id+'('+(l.name||'')+')').join(', ');
+  if(f.type==='grades')return '초1~초6, 중1~중3, 고1~고3 형식(예: 중3), 여러 개는 쉼표. 전체 대상이면 빈칸';
+  if(f.type==='schools')return '"OO초/OO중/OO고" 형식 학교 이름(예: 잠원중). 특정 학교가 아니면 빈칸';
+  if(f.type==='classes')return '반 이름. 전체 대상이면 빈칸';
+  if(f.type==='academy')return '학원 이름 하나: '+academyOptions_().join(', ')+'. 전체 대상이면 빈칸';
+  return f.ph||'';
+}
+function rosterValues_(key,norm){
+  const set=new Set();(ROSTER||[]).forEach(r=>{if(isInactiveStudent(r))return;const v=norm?norm(r[key]):String(r[key]||'').trim();if(v)set.add(v);});
+  return [...set].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}));
+}
+function buildChipPicker_(getOptions,norm,allowCustom,onChange){
+  const box=el('div');box.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+  let vals=[];
+  const render=()=>{
+    box.innerHTML='';
+    const opts=getOptions();const all=opts.concat(vals.filter(v=>!opts.includes(v)));
+    all.forEach(o=>{
+      const on=vals.includes(o);
+      const b=el('button');b.type='button';b.textContent=(on?'✓ ':'')+o;
+      b.style.cssText='padding:5px 11px;border-radius:999px;font-size:13px;cursor:pointer;border:1.5px solid '+(on?'#4f46e5':'#d6d8e0')+';background:'+(on?'#4f46e5':'#fff')+';color:'+(on?'#fff':'#374151')+';font-weight:'+(on?700:500);
+      b.onclick=()=>{vals=on?vals.filter(x=>x!==o):vals.concat([o]);render();onChange&&onChange();};
+      box.appendChild(b);
+    });
+    if(allowCustom){
+      const inp=el('input','in');inp.placeholder='+ 직접 입력 후 Enter';inp.style.cssText='padding:5px 9px;font-size:12.5px;border-radius:8px;width:150px';
+      inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();String(norm(inp.value)).split(', ').map(x=>x.trim()).filter(Boolean).forEach(a=>{if(!vals.includes(a))vals.push(a);});render();onChange&&onChange();}};
+      box.appendChild(inp);
+    }
+    if(!vals.length){const h=el('span','hint','← 안 고르면 전체 대상');h.style.fontSize='12px';box.appendChild(h);}
+  };
+  Object.defineProperty(box,'value',{configurable:true,get(){return vals.join(', ');},set(v){vals=[...new Set(String(norm(v==null?'':v)).split(', ').map(x=>x.trim()).filter(Boolean))];render();}});
+  box._rerender=render;render();
+  return box;
+}
+function buildLevelSelect_(){
+  const sel=el('select','in');sel.style.cssText='padding:10px;font-size:14px;border-radius:10px';
+  const base=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
+  const o0=el('option');o0.value='';o0.textContent='레벨 선택';sel.appendChild(o0);
+  ((typeof LEVELS_DATA!=='undefined'&&LEVELS_DATA)||[]).forEach(l=>{const o=el('option');o.value=l.id;o.textContent=(l.name||l.id)+(l.book?' · '+l.book:'')+' ('+l.id+')';sel.appendChild(o);});
+  Object.defineProperty(sel,'value',{configurable:true,get(){return base.get.call(sel);},set(v){
+    const id=normLevelId_(v);
+    if(id&&!Array.from(sel.options).some(o=>o.value===id)){const o=el('option');o.value=id;o.textContent=id+' (레벨 목록에 없음)';sel.appendChild(o);}
+    base.set.call(sel,id);
+  }});
+  return sel;
+}
+/* 레벨·대상 칸 입력 요소를 만들어요. 다른 칸들처럼 .value로 읽고 쓰면 돼요. */
+function buildTargetInput_(f,onChange){
+  if(f.type==='level'){const s=buildLevelSelect_();s.onchange=onChange;return s;}
+  if(f.type==='academy'){const s=buildAcademySelect_('','모든 학원');s.onchange=onChange;return s;}
+  if(f.type==='grades')return buildChipPicker_(()=>GRADE_OPTIONS,normGradeList_,false,onChange);
+  if(f.type==='schools')return buildChipPicker_(()=>rosterValues_('school',normSchoolOne_),normSchoolList_,true,onChange);
+  if(f.type==='classes')return buildChipPicker_(()=>rosterValues_('cls'),normPlainList_,true,onChange);
+  return null;
+}
 const CONTENT_FORMS={
   pattern:{label:'문법 포인트 (Pattern Drill)',emoji:'🧩',fields:[
     {key:'unitId',label:'유닛 아이디 (새로 만들 때만)',type:'text',ph:'예) L4C100U100 — "🏷️ 레벨 관리 > Pattern Drill 챕터/유닛"에서 만든 유닛 아이디를 붙여넣으세요. 기존 "준비 중" 유닛에 내용을 채우는 경우에도 그 아이디를 적으면 돼요.'},
@@ -4799,7 +4987,7 @@ const CONTENT_FORMS={
   ]},
   paragraph:{label:'문단 쓰기 (Paragraph)',emoji:'📝',fields:[
     {key:'title',label:'제목',type:'text',ph:'예) 나의 장래희망'},
-    {key:'level',label:'레벨',type:'text',ph:'예) 중1'},
+    {key:'level',label:'레벨',type:'level'},
     {key:'grammar',label:'문법 태그',type:'text',ph:'예) to부정사'},
     {key:'chap',label:'챕터 번호',type:'text',ph:'예) 3'},
     {key:'grammarLabel',label:'문법 라벨',type:'text',ph:'화면에 보일 문법 이름'},
@@ -4821,19 +5009,20 @@ const CONTENT_FORMS={
   ]},
   article:{label:'기사 요약 (Article)',emoji:'📰',fields:[
     {key:'title',label:'제목',type:'text'},
-    {key:'level',label:'레벨',type:'text'},
+    {key:'level',label:'레벨',type:'level'},
     {key:'source',label:'출처',type:'text'},
     {key:'body',label:'기사 본문',type:'textarea',ph:'기사 전체 본문을 붙여넣으세요'},
     {key:'prompt',label:'과제 프롬프트',type:'textarea',ph:'학생에게 보여줄 요약/영작 과제 설명'},
-    {key:'targetSchool',label:'대상 학교',type:'text'},
-    {key:'targetGrade',label:'대상 학년',type:'text'},
-    {key:'targetClass',label:'대상 반',type:'text'},
+    {key:'targetAcademy',label:'대상 학원 (안 고르면 모든 학원)',type:'academy'},
+    {key:'targetSchool',label:'대상 학교 (안 고르면 모든 학교)',type:'schools'},
+    {key:'targetGrade',label:'대상 학년 (안 고르면 모든 학년)',type:'grades'},
+    {key:'targetClass',label:'대상 반 (안 고르면 모든 반)',type:'classes'},
     {key:'vocabText',label:'단어 목록 (한 줄에 하나씩)',type:'textarea',ph:'영어 단어 | 한국어 뜻'},
     {key:'condText',label:'조건 (한 줄에 하나씩)',type:'textarea',ph:'최소 5문장 이상 | 문장수:5\n미래시제 사용 | regex:will\\s+\\w+'}
   ]},
   exam:{label:'수행평가 대비 (Exam)',emoji:'🎯',fields:[
     {key:'title',label:'제목',type:'text'},
-    {key:'level',label:'레벨',type:'text'},
+    {key:'level',label:'레벨',type:'level'},
     {key:'prompt',label:'과제 프롬프트',type:'textarea',ph:'학생에게 보여줄 과제 설명'},
     {key:'mindmapText',label:'🧠 브레인스토밍 마인드맵 (선택 · 글쓰기 전에 생각을 정리하게 하고 싶을 때만) — 한 줄에 하나씩: 가지 이름 | 안내 문구(선택)',type:'textarea',ph:'High Point (가장 자랑스럽거나 기뻤던 일) | 몇 살 때 있었던 일인가요? 사건과 그때 느낀 감정을 적어보세요.\nLow Point (좌절·실패했거나 극복해야 했던 일) | 어떤 어려움이었고, 어떻게 극복했나요?\nTurning Point (배운 점과 가치관의 변화) | 이 경험으로 무엇을 배웠나요?'},
     {key:'tableText',label:'📋 표 작성 칸 (선택 · 과제지에 "여러 칸짜리 표"가 있을 때 — 사진으로 올리면 AI가 표 모양을 제안해줘요) — 표마다 빈 줄로 구분. 1번째 줄 "표 제목 | 안내 문구(선택)", 2번째 줄 "열: 열1 | 열2 | 열3", 선택 줄 "예: 예시값1 | 예시값2 | ..." 과 "행: 2"(학생이 처음 보는 빈 행 수, 기본 2)',type:'textarea',ph:'생각 정리 표 | 작품에서 보이는 것과 그 의미를 정리해보세요\n열: 작품에서 보이는 것 | 나의 어떤 면을 나타내나요? | 왜 이렇게 표현했나요? | 필요한 영어 단어\n예: 파란색 | 차분한 성격 | 혼자 조용히 있는 시간을 좋아해서 | blue, calm\n행: 2'},
@@ -4841,19 +5030,21 @@ const CONTENT_FORMS={
     {key:'grammarSwapText',label:'🔧 오늘의 문법 연습 (선택 · 그날 발표되는 필수 문법을 연습시키고 싶을 때만) — 문법 항목마다 빈 줄로 구분해서: 1번째 줄 "문법명 | 설명", 그 아래 "- 영어 예문 | 한글 해석" 줄(여러 개 가능). 학생은 각 문법마다 "나의 문장" 칸에 그 문법을 활용한 문장을 자유롭게 적어요.',type:'textarea',ph:'현재완료 (have/has p.p.)|과거에 시작된 일이 현재까지 영향을 주거나 계속될 때 사용해요\n- I have overcome my fear.|나는 두려움을 극복해왔다.\n- I have learned many things from my family.|나는 가족으로부터 많은 것을 배워왔다.\n\n관계대명사 (who/which/that)|사람·사물 뒤에서 추가 설명을 붙일 때 사용해요\n- The fear that I overcame made me stronger.|내가 극복한 두려움은 나를 더 강하게 만들었다.\n- I met a teacher who believed in me.|나는 나를 믿어준 선생님을 만났다.'},
     {key:'evalAreaText',label:'평가 영역 (선택 · 학생에게도 보여요) — 한 줄에 하나씩: 영역명 | 영역 만점 | 평가 요소1; 평가 요소2 ...',type:'textarea',ph:'내용 | 10 | 주제에 맞는 내용 전개; 구체적인 예시 포함\n어휘·문법 | 5 | 문법 오류 없이 쓰기; 다양한 어휘 사용'},
     {key:'rubricLevelsText',label:'수행 수준별 채점 기준 (선택 · 학생에게는 안 보이고 "AI 예상 채점" 때만 참고해요) — 한 줄에 하나씩: 영역명 | 상 설명 | 중 설명 | 하 설명',type:'textarea',ph:'내용 | 상(8~10점): 주제와 관련된 내용을 구체적 예시와 함께 전개함 | 중(5~7점): 내용은 있으나 예시가 부족함 | 하(0~4점): 주제에서 벗어남'},
-    {key:'targetSchool',label:'대상 학교',type:'text'},
-    {key:'targetGrade',label:'대상 학년 (예: 중3 — 여러 개는 쉼표로, 숫자만 적으면 초·중·고 모두 해당)',type:'text'},
-    {key:'targetClass',label:'대상 반',type:'text'},
+    {key:'targetAcademy',label:'대상 학원 (안 고르면 모든 학원)',type:'academy'},
+    {key:'targetSchool',label:'대상 학교 (안 고르면 모든 학교)',type:'schools'},
+    {key:'targetGrade',label:'대상 학년 (안 고르면 모든 학년)',type:'grades'},
+    {key:'targetClass',label:'대상 반 (안 고르면 모든 반)',type:'classes'},
     {key:'condText',label:'조건 (한 줄에 하나씩)',type:'textarea',ph:'최소 4문장 이상 | 문장수:4\n비교급 사용 | regex:more\\s+\\w+\\s+than'}
   ]},
   story:{label:'그림 이야기 쓰기 (Story Writing)',emoji:'🖼️',fields:[
     {key:'title',label:'제목 (영어)',type:'text',ph:'예) Curious George Goes Shopping'},
     {key:'titleKo',label:'제목 (한글)',type:'text',ph:'예) 조지의 장보기'},
-    {key:'level',label:'레벨 (초5는 고정 id "L0" — 다른 레벨용이면 레벨 관리에 표시된 id)',type:'text',ph:'초5용이면 L0 이라고 그대로 적어주세요'},
+    {key:'level',label:'레벨',type:'level'},
     {key:'intro',label:'소개 문구 (짧게)',type:'textarea',ph:'그림을 순서대로 보고 이야기를 완성해요.'},
-    {key:'targetSchool',label:'대상 학교',type:'text'},
-    {key:'targetGrade',label:'대상 학년',type:'text'},
-    {key:'targetClass',label:'대상 반',type:'text'},
+    {key:'targetAcademy',label:'대상 학원 (안 고르면 모든 학원)',type:'academy'},
+    {key:'targetSchool',label:'대상 학교 (안 고르면 모든 학교)',type:'schools'},
+    {key:'targetGrade',label:'대상 학년 (안 고르면 모든 학년)',type:'grades'},
+    {key:'targetClass',label:'대상 반 (안 고르면 모든 반)',type:'classes'},
     {key:'sampleText',label:'샘플 이야기 (선택 · 학생에게 예시로 보여줘요)',type:'textarea',ph:'First, George draws a picture of bananas in the kitchen. Then, ...'},
     {key:'minWords',label:'전체 단어 수 최소 기준 (그림들 합쳐서, 선택)',type:'text',ph:'예) 200 — 비워두면 단어 수 검사를 안 해요'}
   ]}
@@ -4996,7 +5187,7 @@ function parseGrammarSwapText(text){
 }
 function viewContentAdd(){teacherMount(w=>{
   w.appendChild(el('h1','title','🧩 컨텐츠 추가'));
-  w.appendChild(el('div','hint','새 주제를 추가할 종류를 골라주세요. 추가한 내용은 스프레드시트에 바로 저장되지만, 스프레드시트 담당 선생님이 "🔄 사이트에 반영하기"를 눌러야 실제 사이트에 보여요.'));
+  w.appendChild(el('div','hint','새 주제를 추가할 종류를 골라주세요. 저장하면 바로 사이트에 반영돼요.'));
   const grid=el('div');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:16px';
   Object.keys(CONTENT_FORMS).forEach(type=>{
     const spec=CONTENT_FORMS[type];
@@ -5110,7 +5301,7 @@ function viewAiContentChatBot(){teacherMount(w=>{
     chatInput.value='';
     chatSendBtn.disabled=true;chatMsg.className='fx';chatMsg.textContent='AI가 답하는 중… (몇 초 걸릴 수 있어요)';
     const fieldsByType={};
-    Object.keys(CONTENT_FORMS).forEach(t=>{ fieldsByType[t]=CONTENT_FORMS[t].fields.map(f=>({key:f.key,label:f.label,hint:f.ph||''})); });
+    Object.keys(CONTENT_FORMS).forEach(t=>{ fieldsByType[t]=CONTENT_FORMS[t].fields.map(f=>({key:f.key,label:f.label,hint:aiHintOf_(f)})); });
     const body={ action:'chatContentAny', fieldsByType, lockedType:chatType, messages:chatHistory };
     if(chatPendingImage)body.image=chatPendingImage;
     chatPendingImage=null;
@@ -5275,8 +5466,9 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
   spec.fields.forEach(f=>{
     const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:6px';
     wrap.appendChild(el('div','hint',f.label));
-    let inp;
-    if(f.type==='textarea'){inp=el('textarea','in');inp.rows=4;inp.style.cssText='padding:10px;font-size:14px;border-radius:10px;font-family:var(--sans);white-space:pre-wrap';}
+    let inp=buildTargetInput_(f,()=>saveDraftLocal());
+    if(inp){}
+    else if(f.type==='textarea'){inp=el('textarea','in');inp.rows=4;inp.style.cssText='padding:10px;font-size:14px;border-radius:10px;font-family:var(--sans);white-space:pre-wrap';}
     else{inp=el('input','in');inp.type='text';inp.style.cssText='padding:10px;font-size:14px;border-radius:10px';}
     if(f.ph)inp.placeholder=f.ph;
     if(isEdit&&type==='pattern'&&f.key==='unitId'){inp.value=editId;inp.disabled=true;}
@@ -5288,6 +5480,8 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
     form.appendChild(wrap);
   });
   leftCol.appendChild(form);
+  // 학교·반 선택지는 학생 명단에서 가져와요(명단을 아직 안 받았으면 받은 뒤 다시 그려요).
+  if(!ROSTER)fetchRoster().then(()=>{Object.values(refs).forEach(r=>{if(r&&r._rerender)r._rerender();if(r&&r._refill)r._refill();});}).catch(()=>{});
 
   /* ---- 그림 이야기(Story) 전용: 그림별 정보(사진·크롭 위치·질문·단어·시작 문장) — 1~4장 ---- */
   let storyPics=[];
@@ -5346,36 +5540,27 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
         const dataUrl=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(splitFile);});
         const img=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=dataUrl;});
         const pieces=[];
-        // 그림칸은 항상 정사각형으로 꽉 채워 보여주기(cover) 때문에, 조각이 정사각형이 아니면 화면에 표시될 때 길쭉한 방향의 양 끝이 밀려나 안 보일 수 있어요.
-        for(let i=0;i<n;i++){
-          let cw,ch,sx,sy;
-          if(dir==='grid'){
-            // 십자(2x2) 분할: 왼쪽 위→오른쪽 위→왼쪽 아래→오른쪽 아래 순서로 잘라요.
-            cw=Math.floor(img.width/2);ch=Math.floor(img.height/2);
-            const col=i%2, row=Math.floor(i/2);
-            sx=cw*col;sy=ch*row;
-          }else{
-            cw=dir==='h'?Math.floor(img.width/n):img.width;
-            ch=dir==='h'?img.height:Math.floor(img.height/n);
-            sx=dir==='h'?cw*i:0;
-            sy=dir==='h'?0:ch*i;
-          }
-          const side=640;
+        // 똑같은 크기로 자르면 장면 사이의 흰 띠(여백)가 조각 가장자리에 남거나, 장면이 똑같은 폭이 아닐 때 그림 중간이 잘렸어요.
+        // 그래서 나눌 위치 근처에서 "색이 고른 줄(장면 사이 띠)"을 찾아 그 가운데를 자르고, 조각마다 바깥의 고른 여백을 걷어내요.
+        const rects=splitImageRects_(img,n,dir);
+        for(const r of rects){
+          const side=720;
           const canvas=document.createElement('canvas');
           canvas.width=side;canvas.height=side;
           const ctx=canvas.getContext('2d');
           ctx.fillStyle='#000';ctx.fillRect(0,0,side,side);
-          const fitScale=Math.min(side/cw,side/ch);
-          const dw=Math.max(1,Math.round(cw*fitScale)),dh=Math.max(1,Math.round(ch*fitScale));
+          const fitScale=Math.min(side/r.w,side/r.h);
+          const dw=Math.max(1,Math.round(r.w*fitScale)),dh=Math.max(1,Math.round(r.h*fitScale));
           const dx=Math.round((side-dw)/2),dy=Math.round((side-dh)/2);
-          ctx.drawImage(img,sx,sy,cw,ch,dx,dy,dw,dh);
-          let quality=0.85,out=canvas.toDataURL('image/jpeg',quality);
-          while(out.length>40000&&quality>0.35){quality-=0.1;out=canvas.toDataURL('image/jpeg',quality);}
+          ctx.imageSmoothingQuality='high';
+          ctx.drawImage(img,r.x,r.y,r.w,r.h,dx,dy,dw,dh);
+          let quality=0.88,out=canvas.toDataURL('image/jpeg',quality);
+          while(out.length>110000&&quality>0.5){quality-=0.08;out=canvas.toDataURL('image/jpeg',quality);}
           pieces.push(out);
         }
         storyPics=pieces.map(url=>({url,crop:'center center',zoom:100,questions:'',words:'',starter:'',_imgB64:url.split(',')[1]||'',_imgMime:'image/jpeg'}));
         renderStoryPics();refreshPreview();saveDraftLocal();
-        splitMsg.className='fx ok';splitMsg.textContent=n+'등분해서 그림 칸을 새로 채웠어요! 조각이 정사각형이 아니어도 잘리지 않도록 위아래(또는 좌우) 여백을 검은색으로 채워 전체가 다 보이게 넣었어요. 이제 각 칸에 질문·단어를 채워주세요.';
+        splitMsg.className='fx ok';splitMsg.textContent=n+'등분해서 그림 칸을 새로 채웠어요! 장면 사이의 경계선을 찾아서 잘랐고, 조각 전체가 보이도록 넣었어요. 잘린 모양이 이상하면 각 그림의 위치·확대를 조정하거나 원본을 다시 나눠주세요.';
       }catch(e){
         splitMsg.className='fx no';splitMsg.textContent='나누지 못했어요: '+String(e.message||e);
       }finally{
@@ -5748,7 +5933,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
     const currentValues={};spec.fields.forEach(f=>{const v=refs[f.key].value;if(v&&v.trim())currentValues[f.key]=v.trim();});
     const body={
       action:'chatContent',
-      fields:spec.fields.map(f=>({key:f.key,label:f.label,hint:f.ph||''})),
+      fields:spec.fields.map(f=>({key:f.key,label:f.label,hint:aiHintOf_(f)})),
       messages:chatHistory,
       currentValues
     };
@@ -5912,7 +6097,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
     try{
       const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(Object.assign({
         action:'generateContent',contentType:type,seed,
-        fields:spec.fields.map(f=>({key:f.key,label:f.label,hint:f.ph||''}))
+        fields:spec.fields.map(f=>({key:f.key,label:f.label,hint:aiHintOf_(f)}))
       },extra))});
       let data=null;try{data=await res.json();}catch(e){}
       if(!data||data.ok===false)throw new Error((data&&data.error)||'AI 자동 채우기 실패');
@@ -5986,7 +6171,7 @@ function viewAddContentForm(type,editId){teacherMount(w=>{
       msg.className='fx ok';msg.textContent='✅ '+(isEdit?'수정했어요!':'저장했어요!')+' 바로 반영됐어요 — 다른 화면으로 이동하면 최신 내용으로 보여요.';
       if(!isEdit)spec.fields.forEach(f=>{refs[f.key].value='';});
     }catch(e){
-      msg.className='fx no';msg.textContent='저장 중 문제가 생겼어요: '+String((e&&e.message)||e)+' (스프레드시트에 필요한 시트 탭이 없는 경우 이런 오류가 날 수 있어요. 안내서를 참고해 탭을 만들어주세요.)';
+      msg.className='fx no';msg.textContent='저장 중 문제가 생겼어요: '+String((e&&e.message)||e)+'';
     }finally{
       saveBtn.disabled=false;
     }
@@ -6174,6 +6359,50 @@ function viewPatternStructure(levelId,levelName){teacherMount(w=>{
     };
   })();
 });}
+/* ---- 전체 관리자 전용: 학원 관리 — 여기서 정한 학원 이름이 학생·선생님·컨텐츠 화면의 학원 드롭다운에 나와요. ---- */
+function viewAcademyManage(){teacherMount(w=>{
+  const bk=el('button','backbtn','◀ 학생 목록으로');bk.onclick=viewTeacherHome;w.appendChild(bk);
+  w.appendChild(el('h1','title','🏫 학원 관리'));
+  w.appendChild(el('div','hint','학원 이름을 미리 정해두면, 학생·선생님을 추가하거나 컨텐츠 대상을 정할 때 드롭다운에서 골라요(이름이 조금씩 달라지는 걸 막아줘요). 목록에서 지워도 이미 그 학원으로 등록된 학생·선생님 정보는 그대로예요.'));
+  const box=el('div');box.style.cssText='margin-top:16px;display:flex;flex-direction:column;gap:10px;max-width:520px';w.appendChild(box);
+  const msg=el('div','fx');
+  let list=[];
+  const save=async(next)=>{
+    msg.className='fx';msg.textContent='저장 중…';
+    try{
+      const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'saveAcademies',academies:next,role:'teacher',requesterIsAdmin:!!USER.isAdmin,requesterIsAcademyAdmin:!!USER.isAcademyAdmin,requesterAcademy:USER.academy||''})});
+      const data=await res.json();if(!data||data.ok===false)throw new Error((data&&data.error)||'저장하지 못했어요.');
+      list=data.academies||next;ACADEMIES=list.slice();render();msg.className='fx ok';msg.textContent='저장했어요.';
+    }catch(e){msg.className='fx no';msg.textContent=String(e.message||e);}
+  };
+  const render=()=>{
+    box.innerHTML='';
+    if(!list.length)box.appendChild(el('div','hint','아직 정해둔 학원이 없어요. 아래에서 추가하거나, 명단에 있는 학원 이름을 한 번에 불러오세요.'));
+    list.forEach(a=>{
+      const cnt=(ROSTER||[]).filter(r=>String(r.academy||'').trim()===a).length;
+      const row=el('div');row.style.cssText='display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:#fff';
+      const nm=el('div','',escH(a)+' <span style="color:#6b7684;font-size:12.5px">학생 '+cnt+'명</span>');nm.style.flex='1';row.appendChild(nm);
+      const del=el('button','btn ghost','삭제');del.type='button';del.style.cssText='padding:4px 10px;font-size:12px';
+      del.onclick=()=>{if(confirm('"'+a+'"를 학원 목록에서 뺄까요? (이미 등록된 학생 정보는 바뀌지 않아요)'))save(list.filter(x=>x!==a));};
+      row.appendChild(del);box.appendChild(row);
+    });
+    const addRow=el('div');addRow.style.cssText='display:flex;gap:8px;margin-top:6px';
+    const inp=el('input','in');inp.placeholder='새 학원 이름 (예: 이베스트)';inp.style.cssText='flex:1;padding:10px;font-size:14px;border-radius:10px';
+    const add=el('button','btn green','+ 추가');add.type='button';
+    const doAdd=()=>{const v=inp.value.trim();if(!v)return;if(list.includes(v)){msg.className='fx no';msg.textContent='이미 있는 학원이에요.';return;}save(list.concat([v]));};
+    add.onclick=doAdd;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}};
+    addRow.appendChild(inp);addRow.appendChild(add);box.appendChild(addRow);
+    const fromRoster=[...new Set((ROSTER||[]).concat(TEACHERS||[]).map(r=>String(r.academy||'').trim()).filter(Boolean))].filter(a=>!list.includes(a));
+    if(fromRoster.length){
+      const imp=el('button','btn ghost','명단에 있는 학원 '+fromRoster.length+'곳 불러오기 ('+fromRoster.map(escH).join(', ')+')');imp.type='button';imp.style.cssText='align-self:flex-start;padding:6px 12px;font-size:12.5px';
+      imp.onclick=()=>save(list.concat(fromRoster));box.appendChild(imp);
+    }
+    box.appendChild(msg);
+  };
+  box.appendChild(el('div','hint','불러오는 중…'));
+  rosterLoading=null;
+  fetchRoster().then(()=>{list=(ACADEMIES||[]).slice();render();}).catch(()=>{box.innerHTML='';box.appendChild(el('div','fx no','학원 목록을 불러오지 못했어요.'));});
+});}
 /* ---- 관리자 전용: 학생 명단 관리 ---- */
 const STUDENT_FIELDS=[
   {key:'id',label:'아이디',ph:'예) kim01'},
@@ -6182,7 +6411,7 @@ const STUDENT_FIELDS=[
   {key:'school',label:'학교',ph:'예) 잠원중',note:'꼭 "OO초"·"OO중"·"OO고" 형식으로 적어주세요 (예: 잠원중, 서울고). "잠원중학교"처럼 적으면 콘텐츠 대상 매칭이 안 될 수 있어요.'},
   {key:'schoolGrade',label:'학년',type:'gradeSelect'},
   {key:'cls',label:'반',ph:'예) A반 (없으면 비워둬도 돼요)'},
-  {key:'academy',label:'학원',ph:'예) 아이콘 학원 (한 학원만 쓰면 비워둬도 돼요)'},
+  {key:'academy',label:'학원',type:'academySelect',note:'학원 목록은 "🏫 학원 관리"(전체 관리자)에서 정해요.'},
   {key:'isTestAccount',label:'테스트 계정',type:'testSelect',note:'"테스트 계정"으로 두면 이 아이디는 학생 화면 그대로 보이면서, 학교·학년·반으로 제한된 컨텐츠까지 전부 보여요. 선생님이 학생 입장에서 확인해 볼 때 쓰세요. 실제 학생은 "아니요"로 두세요.'},
   {key:'status',label:'상태',type:'statusSelect',note:'휴원: 로그인하면 "휴원 중이에요. 선생님께 문의해주세요"가 떠요. 퇴원: "아이디를 확인해주세요"가 떠요(없는 아이디처럼 보여요). 둘 다 선생님 목록에서는 기본으로 숨겨지고, 제출·첨삭 기록은 그대로 남아요.'}
 ];
@@ -6337,6 +6566,8 @@ function viewStudentForm(existing){teacherMount(w=>{
       const cur=existing?stageGrade(existing.school,existing.schoolGrade):'';
       if(cur&&!GRADE_OPTIONS.includes(cur)){const o=el('option');o.value=cur;o.textContent=cur+' (학교급 미확인)';inp.appendChild(o);}
       inp.value=cur;
+    }else if(f.type==='academySelect'){
+      inp=buildAcademySelect_(existing?existing.academy:(USER.academy||''));
     }else{
     inp=el('input','in');inp.type='text';inp.style.cssText='padding:10px;font-size:14px;border-radius:10px';
     if(f.ph)inp.placeholder=f.ph;
@@ -6361,6 +6592,7 @@ function viewStudentForm(existing){teacherMount(w=>{
   saveBtn.onclick=async()=>{
     const payload={action:'saveStudent',role:'teacher',requesterIsAdmin:!!USER.isAdmin,requesterIsAcademyAdmin:!!USER.isAcademyAdmin,requesterAcademy:USER.academy||''};
     STUDENT_FIELDS.forEach(f=>{payload[f.key]=refs[f.key].value.trim();});
+    if(payload.school)payload.school=normSchoolOne_(payload.school)||payload.school;
     if(lockAcademy)payload.academy=USER.academy||''; // disabled input이라 값이 안 들어올 수 있어서 확실히 채워요.
     if(isEdit)payload.originalId=existing.id;
     if(!payload.id){msg.className='fx no';msg.textContent='아이디를 입력해주세요.';return;}
@@ -6499,7 +6731,13 @@ function viewTeacherForm(existing){teacherMount(w=>{
   const idInp=mkText('아이디','id','예) teacher01',existing&&existing.id);
   const pwInp=mkText('비밀번호','pw','예) 1234',existing&&existing.pw);
   const nameInp=mkText('이름','name','예) 김선생',existing&&existing.name);
-  const academyInp=mkText('학원','academy','예) 아이콘 학원 (한 학원만 쓰면 비워둬도 돼요)',lockAcademy?(USER.academy||''):(existing&&existing.academy),lockAcademy);
+  const academyInp=(()=>{
+    const wrap=el('div');wrap.style.cssText='display:flex;flex-direction:column;gap:6px';
+    wrap.appendChild(el('div','hint','학원'));
+    const sel=buildAcademySelect_(lockAcademy?(USER.academy||''):((existing&&existing.academy)||''));
+    if(lockAcademy){sel.disabled=true;sel.style.background='#f2f2f0';}
+    wrap.appendChild(sel);form.appendChild(wrap);return sel;
+  })();
   let adminSel=null,academyAdminSel=null;
   // 관리자 권한(전체/학원별) 지정은 전체 관리자만 할 수 있어요 — 학원별 관리자 화면에는 이 체크박스 자체가 안 보여서, 새로 만드는 계정은 항상 "일반 선생님"이에요.
   if(USER.isAdmin){
@@ -6576,7 +6814,7 @@ function viewTeacherStudent(studentId,studentName,afterLoad){
     const pGrade=(acct&&acct.schoolGrade)||(first&&first.schoolGrade)||'';
     const pCls=(acct&&acct.cls)||(first&&first.cls)||'';
     applyClassLevel(pCls);
-    TEACHER_PREVIEW={studentId,studentName,subs,ctx,school:pSchool,schoolGrade:pGrade,cls:pCls};
+    TEACHER_PREVIEW={studentId,studentName,subs,ctx,school:pSchool,schoolGrade:pGrade,cls:pCls,academy:(acct&&acct.academy)||(first&&first.academy)||''};
     if(afterLoad){ afterLoad(subs); } else { viewHome(); }
   })();
 }
@@ -8657,6 +8895,7 @@ function contentSig_(d){return JSON.stringify([d.levels,d.patternStructure,d.gen
 /* loadLiveContent()가 data.xxx를 GEN/GENPARA/... 전역 변수에 채운 뒤 항상 실행하던 "병합" 순서를 그대로 뽑아낸 거예요. */
 function remergeContent(){
   applyLevelsData();
+  try{[GENPARA,GENARTICLE,GENEXAM,GENSTORY].forEach(normalizeContentTargets_);}catch(e){}
   pinStoryLevelFirst();
   applyPatternStructureData();
   mergeGen();
