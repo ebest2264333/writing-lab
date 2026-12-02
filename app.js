@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02d';
+const APP_VERSION='2026-12-02e';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -1413,7 +1413,10 @@ function buildAcademySelect_(cur,emptyLabel){
 }
 let CLASS_LEVELS={};
 function loadRosterCache(){try{return JSON.parse(store.get('ewl2_roster')||'{}')}catch(e){return {}}}
-function saveRosterCache(students,teachers,classLevels){try{store.set('ewl2_roster',JSON.stringify({students:students||[],teachers:teachers||[],classLevels:classLevels||{}}));}catch(e){}}
+/* 명단은 비밀번호를 뺀 채로만 이 브라우저에 저장해요. 예전 버전이 저장해둔(비밀번호가 들어 있던) 명단은 열 때 바로 지워요. */
+const _noPw=a=>(a||[]).map(x=>{const c=Object.assign({},x);delete c.pw;return c;});
+function saveRosterCache(students,teachers,classLevels){try{store.set('ewl2_roster',JSON.stringify({v:2,students:_noPw(students),teachers:_noPw(teachers),classLevels:classLevels||{}}));}catch(e){}}
+try{const _rc=JSON.parse(localStorage.getItem('ewl2_roster')||'null');if(_rc&&_rc.v!==2)localStorage.removeItem('ewl2_roster');}catch(e){}
 /* 커리큘럼 컨텐츠(levels/pattern/paragraph/article/exam/story)도 로스터처럼 로컬에 캐시해둬요. */
 function loadContentCache(){try{return JSON.parse(store.get('ewl2_content')||'{}')}catch(e){return {}}}
 function saveContentCache(){
