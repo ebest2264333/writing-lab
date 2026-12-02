@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02l';
+const APP_VERSION='2026-12-02m';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -6611,9 +6611,16 @@ function viewStudentManage(){teacherMount(w=>{
     if(!USER.isAdmin&&USER.isAcademyAdmin)students=students.filter(s=>String(s.academy||'').trim()===String(USER.academy||'').trim());
     loading.remove();
     if(!students.length){box.appendChild(el('div','hint','등록된 학생이 없어요. "+ 새 학생 추가"로 첫 학생을 등록해보세요.'));return;}
+    // 왼쪽 동그라미로 학생을 고르면, 고른 학생들의 반·학년·상태·학원을 한 번에 바꿀 수 있어요.
+    const picked=new Set();
+    let renderRef=null;
     const renderRow=(container,s)=>{
-      const row=el('div','point');row.style.cursor='default';
-      row.appendChild(el('div','dot','●'));
+      const on=picked.has(String(s.id));
+      const row=el('div','point'+(on?' done':''));row.style.cursor='default';
+      const dot=el('div','dot',on?'✓':'');dot.title='눌러서 고르기';dot.style.cursor='pointer';dot.setAttribute('role','checkbox');dot.setAttribute('aria-checked',on?'true':'false');dot.tabIndex=0;
+      const toggle=ev=>{ev.stopPropagation();const k=String(s.id);if(picked.has(k))picked.delete(k);else picked.add(k);renderRef&&renderRef();};
+      dot.onclick=toggle;dot.onkeydown=ev=>{if(ev.key===' '||ev.key==='Enter'){ev.preventDefault();toggle(ev);}};
+      row.appendChild(dot);
       const ctx=[s.academy,s.school,stageGrade(s.school,s.schoolGrade),s.cls].filter(Boolean).join(' · ');
       const stBadge=studentStatus(s)?' <span style="background:'+(studentStatus(s)==='휴원'?'#fef3c7;color:#92400e':'#e5e7eb;color:#374151')+';border-radius:8px;padding:1px 8px;font-size:12px;font-weight:700">'+studentStatus(s)+'</span>':'';
       row.appendChild(el('div','pt',(s.name||s.id)+stBadge+' <span style="color:#6b7684;font-weight:600;font-size:13px">('+s.id+(ctx?' · '+ctx:'')+')</span>'));
@@ -6664,7 +6671,55 @@ function viewStudentManage(){teacherMount(w=>{
         (fStatus.sel.value==='all'||studentStatus(s)===fStatus.sel.value)
       ).sort((a,b)=>String(a.name||a.id).localeCompare(String(b.name||b.id),'ko'));
       if(!filtered.length){box.appendChild(el('div','hint','조건에 맞는 학생이 없어요.'));return;}
+      box.appendChild(buildBulkBar(filtered));
       filtered.forEach(s=>renderRow(box,s));
+    };
+    renderRef=()=>{const y=box.parentElement?box.parentElement.scrollTop:0;render();if(box.parentElement)box.parentElement.scrollTop=y;};
+    // 고른 학생 한꺼번에 바꾸기 막대
+    const buildBulkBar=(filtered)=>{
+      const bar=el('div');bar.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;margin-bottom:10px;background:#fff;border:2px solid var(--ink);border-radius:16px';
+      const vis=filtered.map(x=>String(x.id));const allOn=vis.length&&vis.every(id=>picked.has(id));
+      const tg=el('button','btn ghost',allOn?'전체 해제':'전체 선택');tg.type='button';tg.style.cssText='padding:5px 12px;font-size:13px';
+      tg.onclick=()=>{if(allOn)vis.forEach(id=>picked.delete(id));else vis.forEach(id=>picked.add(id));renderRef();};
+      bar.appendChild(tg);
+      const sel=students.filter(x=>picked.has(String(x.id)));
+      bar.appendChild(el('span','',sel.length?('<b>'+sel.length+'명</b> 골랐어요'):'<span style="color:var(--muted)">왼쪽 동그라미를 눌러 학생을 고르면 반·학년·상태·학원을 한 번에 바꿀 수 있어요</span>'));
+      if(!sel.length)return bar;
+      const actSel=el('select','in');actSel.style.cssText='padding:6px 10px;font-size:14px;border-radius:10px;width:auto';
+      const acts=[['cls','반 바꾸기'],['schoolGrade','학년 바꾸기'],['status','상태 바꾸기']];if(USER.isAdmin)acts.push(['academy','학원 바꾸기']);
+      acts.forEach(([v,l])=>{const o=el('option');o.value=v;o.textContent=l;actSel.appendChild(o);});
+      const valWrap=el('span');valWrap.style.cssText='display:inline-flex';
+      let valEl=null;
+      const mkVal=()=>{
+        valWrap.innerHTML='';const a=actSel.value;
+        if(a==='cls'){valEl=el('input','in');valEl.placeholder='새 반 이름';valEl.style.cssText='padding:6px 10px;font-size:14px;width:140px';const dl=document.createElement('datalist');dl.id='bulkClsList';uniq('cls').forEach(v=>{const o=document.createElement('option');o.value=v;dl.appendChild(o);});valEl.setAttribute('list','bulkClsList');valWrap.appendChild(valEl);valWrap.appendChild(dl);return;}
+        valEl=el('select','in');valEl.style.cssText='padding:6px 10px;font-size:14px;border-radius:10px;width:auto';
+        const opts=a==='schoolGrade'?GRADE_OPTIONS.map(g=>[g,g]):a==='status'?[['','재원'],['휴원','휴원'],['퇴원','퇴원']]:academyOptions_().map(x=>[x,x]);
+        opts.forEach(([v,l])=>{const o=el('option');o.value=v;o.textContent=l;valEl.appendChild(o);});valWrap.appendChild(valEl);
+      };
+      actSel.onchange=mkVal;mkVal();
+      const go=el('button','btn','바꾸기');go.type='button';go.style.cssText='padding:6px 16px;font-size:14px';
+      const msg=el('span','fx');msg.style.margin='0';
+      go.onclick=async()=>{
+        const field=actSel.value,label=actSel.options[actSel.selectedIndex].textContent.replace(' 바꾸기','');
+        const value=String(valEl.value||'').trim();
+        if(field==='cls'&&!value){msg.className='fx no';msg.textContent='새 반 이름을 입력해주세요.';return;}
+        const shown=field==='status'?(value||'재원'):value;
+        if(!confirm(sel.length+'명의 '+label+'을(를) "'+shown+'"(으)로 바꿀까요?'))return;
+        go.disabled=true;let okN=0;const fails=[];
+        for(const st of sel){
+          msg.className='fx';msg.textContent='바꾸는 중… ('+(okN+fails.length+1)+'/'+sel.length+')';
+          const payload=Object.assign({},st,{[field]:value},{action:'saveStudent',originalId:st.id,role:'teacher',requesterIsAdmin:!!USER.isAdmin,requesterIsAcademyAdmin:!!USER.isAcademyAdmin,requesterAcademy:USER.academy||''});
+          try{const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});const data=await res.json();if(!data||data.ok===false)throw new Error((data&&data.error)||'실패');okN++;}
+          catch(e){fails.push((st.name||st.id)+': '+String(e.message||e));}
+        }
+        if(fails.length)alert(okN+'명 바꿨어요. 바꾸지 못한 학생:\n'+fails.join('\n'));
+        viewStudentManage();
+      };
+      bar.appendChild(actSel);bar.appendChild(valWrap);bar.appendChild(go);bar.appendChild(msg);
+      const clr=el('button','btn ghost','선택 해제');clr.type='button';clr.style.cssText='padding:5px 12px;font-size:13px';clr.onclick=()=>{picked.clear();renderRef();};
+      bar.appendChild(clr);
+      return bar;
     };
     filterBox.style.display='flex';
     fillOptions(fAcademy.sel,uniq('academy'),'학원 전체');
