@@ -530,3 +530,30 @@
   .wright{background:#fff;border:2px solid var(--ink);border-radius:20px;padding:16px}
   .chapter.cardlist.story-list .point .dot{top:auto;bottom:14px;right:14px}
   .chapter.cardlist.story-list .point .pt{padding-right:0}
+
+  /* ===== 가독성 보정 (2026-12) =====
+     본문은 획이 또렷한 Pretendard로, 둥근 Jua는 큰 제목·버튼에만. 회색 글씨는 더 진하게, 바탕 도트는 더 옅게. */
+  :root{
+    --sans:'Pretendard Variable','Pretendard','Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+    --muted:#46434F;
+  }
+  body{font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  #frame{background-image:radial-gradient(#F0E8D8 1.1px,transparent 1.1px)}
+  .hint{color:var(--muted);font-size:15px;line-height:1.6}
+  .lead{line-height:1.85}
+  /* 작은 글씨 꼬리표·이름표는 둥근 글씨 대신 굵은 본문 글씨로 */
+  .badge,.point .meta,#topbar .who,#topbar .hbtn,.backbtn,.cl-no,.rw-legend span,.trk-head .th-n small,.track .te,.leveltabs .lt small,#counter,.tmenu-group-label{font-family:var(--sans);font-weight:700}
+  .badge{font-size:13px}
+  .point .meta{font-size:12.5px}
+  .leveltabs .lt small{font-size:13px;color:var(--ink)}
+  .track .te{font-size:11.5px;font-weight:700;color:var(--ink)}
+  .track .td,.trk-head p,.chapter.cardlist .cl-sub{font-size:15px;line-height:1.6}
+  .chapter.cardlist .cl-tags span{font-weight:600;color:var(--ink)}
+  .prog .pn,.prog h3{font-size:17px}
+  .point .pt{font-weight:600}
+  .hero .hero-sub{color:var(--muted);font-weight:500}
+  .fl,.field .fl{color:var(--ink);font-weight:700}
+  input.in,textarea.in{font-family:var(--sans);font-size:17px}
+  .opt{font-family:var(--sans);font-size:17.5px}
+  .notebox{font-size:17px;line-height:1.7}
+  .tmenu-item{font-weight:600;font-size:15px;color:var(--ink)}
