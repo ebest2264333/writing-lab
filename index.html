@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>English Writing Lab</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%8F%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20aria-hidden%3D%22true%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2260%22%20height%3D%2260%22%20rx%3D%2218%22%20fill%3D%22%23FFD36B%22%20stroke%3D%22%232B2A33%22%20stroke-width%3D%223%22%2F%3E%3Crect%20x%3D%2212%22%20y%3D%2213%22%20width%3D%2230%22%20height%3D%2238%22%20rx%3D%225%22%20fill%3D%22%23fff%22%20stroke%3D%22%232B2A33%22%20stroke-width%3D%223%22%2F%3E%3Cpath%20d%3D%22M18%2022h18M18%2029h18%22%20stroke%3D%22%232B2A33%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M18%2037c2-2.5%204-2.5%206%200s4%202.5%206%200%22%20fill%3D%22none%22%20stroke%3D%22%232563EB%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M48.5%2013.5l6%206-15.5%2015.5-6-6z%22%20fill%3D%22%233D8BFF%22%20stroke%3D%22%232B2A33%22%20stroke-width%3D%223%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M33%2029l6%206-8.5%202.5z%22%20fill%3D%22%23FFE7C2%22%20stroke%3D%22%232B2A33%22%20stroke-width%3D%223%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E">
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/fonts-archive/GmarketSans/GmarketSans.css">
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <!-- Firebase(실시간 연동용) — 파이어베이스 콘솔에서 받은 공개 설정값과 함께 아래 본문 스크립트 맨 앞에서
      초기화해요. compat 빌드라 firebase.xxx() 형태로 바로 쓸 수 있어요(별도 번들러 필요 없음). -->
@@ -23,7 +24,7 @@
   <div id="updateBanner" style="display:none;position:sticky;top:0;z-index:9999;background:#fef3c7;color:#78350f;padding:8px 14px;font-size:13px;text-align:center;font-weight:700">
     🔄 사이트가 새 버전으로 업데이트됐어요. <button id="updateReloadBtn" style="margin-left:8px;padding:3px 10px;font-size:12.5px;border:1px solid #78350f;background:#fff;border-radius:6px;cursor:pointer;font-weight:700">지금 새로고침</button>
   </div>
-  <div id="topbar"><span class="logo">English Writing Lab</span><span class="who" id="who"></span><button class="hbtn" id="homeBtn" style="display:none">← 홈</button><button class="hbtn" id="logoutBtn" style="display:none">로그아웃</button></div>
+  <div id="topbar"><span class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="18" fill="#FFD36B" stroke="#2B2A33" stroke-width="3"/><rect x="12" y="13" width="30" height="38" rx="5" fill="#fff" stroke="#2B2A33" stroke-width="3"/><path d="M18 22h18M18 29h18" stroke="#2B2A33" stroke-width="3" stroke-linecap="round"/><path d="M18 37c2-2.5 4-2.5 6 0s4 2.5 6 0" fill="none" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/><path d="M48.5 13.5l6 6-15.5 15.5-6-6z" fill="#3D8BFF" stroke="#2B2A33" stroke-width="3" stroke-linejoin="round"/><path d="M33 29l6 6-8.5 2.5z" fill="#FFE7C2" stroke="#2B2A33" stroke-width="3" stroke-linejoin="round"/></svg>Writing Lab</span><span class="who" id="who"></span><button class="hbtn" id="homeBtn" style="display:none">← 홈</button><button class="hbtn" id="logoutBtn" style="display:none">로그아웃</button></div>
   <div id="progress"><span></span></div>
   <div id="stage"></div>
   <div id="nav"><button class="navbtn" id="prev">◀ 이전</button><div class="navmid"><div id="counter"></div><div id="studyTimer" class="study-timer"></div></div><button class="navbtn" id="next">다음 ▶</button></div>
