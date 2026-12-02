@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02c';
+const APP_VERSION='2026-12-02d';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -47,7 +47,7 @@ function handleAuthExpired_(){
   if(typeof USER==='undefined'||!USER||!USER.id)return;
   _authExpiredShown=true;
   try{fbAuth.signOut();}catch(e){}
-  try{localStorage.removeItem('ewl2_session');}catch(e){}
+  try{localStorage.removeItem('ewl2_session');localStorage.removeItem('ewl2_token');}catch(e){}
   alert('로그인이 만료됐어요. 아이디와 비밀번호로 다시 로그인해주세요.');
   location.reload();
 }
@@ -57,9 +57,8 @@ window.fetch=async function(input,init){
   if(!SUBMIT_URL||url.indexOf(SUBMIT_URL)!==0)return _rawFetch(input,init);
   init=Object.assign({},init||{});
   if(init.mode==='no-cors')delete init.mode; // 토큰을 붙이려면 일반(cors) 요청이어야 해요
-  await waitAuthReady_();
-  const u=fbAuth.currentUser;
-  if(u){try{const t=await u.getIdToken();init.headers=Object.assign({},init.headers||{},{Authorization:'Bearer '+t});}catch(e){}}
+  let t=null;try{t=localStorage.getItem('ewl2_token');}catch(e){}
+  if(t)init.headers=Object.assign({},init.headers||{},{Authorization:'Bearer '+t});
   const res=await _rawFetch(input,init);
   if(res.status===401)handleAuthExpired_();
   return res;
@@ -1464,8 +1463,8 @@ function viewLogin(){setWide(false);mountView(w=>{
     try{const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'mintToken',id:idv,password:pwv})});data=await res.json();}catch(e){}
     const stop=(msg,clearPw)=>{b.disabled=false;b.textContent=prevLabel;fx.className='fx no';fx.textContent=msg;if(clearPw){pi.value='';pi.focus();}};
     if(!data)return stop('서버에 연결할 수 없어요. 인터넷 연결을 확인하거나 선생님께 문의하세요.');
-    if(!data.ok||!data.customToken)return stop(data.error||'로그인하지 못했어요.',/비밀번호/.test(String(data.error||'')));
-    try{await fbAuth.signInWithCustomToken(data.customToken);}catch(e){return stop('로그인 처리 중 문제가 생겼어요. 다시 시도해주세요.');}
+    if(!data.ok||!data.sessionToken)return stop(data.error||'로그인하지 못했어요.',/비밀번호/.test(String(data.error||'')));
+    try{localStorage.setItem('ewl2_token',data.sessionToken);}catch(e){return stop('이 브라우저에 로그인 정보를 저장할 수 없어요. 시크릿 모드를 끄고 다시 시도해주세요.');}
     b.disabled=false;b.textContent=prevLabel;
     const u=data.user||{};
     rosterLoading=null;_authExpiredShown=false;
@@ -7288,7 +7287,7 @@ document.addEventListener('keydown',e=>{if(document.getElementById('exprModal'))
   if(e.key==='Enter'){const s=slides[idx];if(s&&s._box&&s._box._enterKey){e.preventDefault();s._box._enterKey();}return;}
   if(e.key==='ArrowRight')deckShow(idx+1);else if(e.key==='ArrowLeft')deckShow(idx-1);});
 homeBtn.onclick=()=>{nav.classList.remove('on');clearStudyTimer();TEACHER_PREVIEW=null;if(USER.role==='teacher')viewTeacherHome();else viewHome();};
-logoutBtn.onclick=()=>{document.body.classList.remove('can-copy');nav.classList.remove('on');clearStudyTimer();TEACHER_PREVIEW=null;USER={id:'',name:'',role:'student',school:'',schoolGrade:'',cls:'',academy:'',isAdmin:false,isAcademyAdmin:false,isTestAccount:false};clearSession();clearTeacherNav();whoEl.textContent='';homeBtn.style.display='none';logoutBtn.style.display='none';try{fbAuth.signOut();}catch(e){}viewLogin();};
+logoutBtn.onclick=()=>{document.body.classList.remove('can-copy');nav.classList.remove('on');clearStudyTimer();TEACHER_PREVIEW=null;USER={id:'',name:'',role:'student',school:'',schoolGrade:'',cls:'',academy:'',isAdmin:false,isAcademyAdmin:false,isTestAccount:false};clearSession();clearTeacherNav();try{localStorage.removeItem('ewl2_token');}catch(e){}whoEl.textContent='';homeBtn.style.display='none';logoutBtn.style.display='none';try{fbAuth.signOut();}catch(e){}viewLogin();};
 
 /* ================= DRILL RUNNER ================= */
 function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
@@ -9127,8 +9126,8 @@ window.addEventListener('hashchange',()=>{
   }else{
     await loadLiveContent();
   }
-  await waitAuthReady_();
-  if(loadSession()&&!fbAuth.currentUser){try{localStorage.removeItem('ewl2_session');}catch(e){}window._reloginNotice=true;}
+  let _tok=null;try{_tok=localStorage.getItem('ewl2_token');}catch(e){}
+  if(loadSession()&&!_tok){try{localStorage.removeItem('ewl2_session');}catch(e){}window._reloginNotice=true;}
   const sess=loadSession();
   if(sess&&sess.id){
     USER=Object.assign({id:'',name:'',role:'student',school:'',schoolGrade:'',cls:'',academy:'',isAdmin:false,isAcademyAdmin:false,isTestAccount:false},sess);
