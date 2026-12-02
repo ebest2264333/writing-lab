@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02m';
+const APP_VERSION='2026-12-02n';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -7466,7 +7466,17 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
 
 /* ================= SLIDE DECK (drill & paragraph) ================= */
 let slides=[],idx=0;
-function deckInit(){clearStage();slides=[];idx=0;nav.classList.add('on');}
+/* 학습 단계 표시(문법 연습: 설명 → 퀴즈 → 배열 → 영작 → 조건 영작). runDrill이 DECK_STEPS를 정하면, 각 화면 위에 지금 단계를 보여줘요. */
+let DECK_STEPS=null;
+const DECK_STEP_RULES_=[[/^설명/,0],[/^개념 확인/,1],[/^단어 배열/,2],[/^영작/,3],[/^조건 영작/,4]];
+function deckStepBar_(b){
+  if(!DECK_STEPS)return;const bd=b.querySelector('.badge');if(!bd)return;
+  const t=bd.textContent.trim();const r=DECK_STEP_RULES_.find(x=>x[0].test(t));if(!r)return;
+  const bar=el('div','deck-steps');bar.setAttribute('aria-label','학습 단계');
+  DECK_STEPS.forEach((lb,i)=>{const sp=el('span','ds'+(i<r[1]?' done':i===r[1]?' now':''),'<i>'+(i<r[1]?'✓':(i+1))+'</i>'+escH(lb));bar.appendChild(sp);});
+  b.insertBefore(bar,b.firstChild);
+}
+function deckInit(){clearStage();slides=[];idx=0;DECK_STEPS=null;nav.classList.add('on');}
 /* ---- 실시간 학습 시간 표시 (nav 바에 계속 보임) ---- */
 let studyTimerId=null,studyTimerBase=null,studyTimerLabel='';
 function setStudyTimer(base,label){if(studyTimerId){clearInterval(studyTimerId);studyTimerId=null;}
@@ -7475,7 +7485,7 @@ function setStudyTimer(base,label){if(studyTimerId){clearInterval(studyTimerId);
   tick();studyTimerId=setInterval(tick,1000);}
 function freezeStudyTimer(){if(studyTimerId){clearInterval(studyTimerId);studyTimerId=null;}}
 function clearStudyTimer(){freezeStudyTimer();studyTimerBase=null;const el=document.getElementById('studyTimer');if(el)el.textContent='';}
-function slideAdd(build,opts){const s=el('div','slide');const b=el('div','inner');s.appendChild(b);build(b);if(opts){if(opts.onEnter)s._onEnter=opts.onEnter;if(opts.collect)s._collect=opts.collect;if(opts.focus)s._focusSel=opts.focus;if(opts.wide)b.style.maxWidth=(opts.wideMax||'1120px');if(opts.lock)s._lock=opts.lock;}s._box=b;stage.appendChild(s);slides.push(s);return s;}
+function slideAdd(build,opts){const s=el('div','slide');const b=el('div','inner');s.appendChild(b);build(b);try{deckStepBar_(b);}catch(e){}if(opts){if(opts.onEnter)s._onEnter=opts.onEnter;if(opts.collect)s._collect=opts.collect;if(opts.focus)s._focusSel=opts.focus;if(opts.wide)b.style.maxWidth=(opts.wideMax||'1120px');if(opts.lock)s._lock=opts.lock;}s._box=b;stage.appendChild(s);slides.push(s);return s;}
 function deckShow(i){const cur=slides[idx];
   if(cur&&i>idx&&!!cur._lock&&cur._lock())return; // 잠금 상태에서는 다음으로 넘어갈 수 없음
   if(cur&&cur._collect)try{cur._collect();}catch(e){}
@@ -7492,7 +7502,7 @@ homeBtn.onclick=()=>{nav.classList.remove('on');clearStudyTimer();TEACHER_PREVIE
 logoutBtn.onclick=()=>{document.body.classList.remove('can-copy');nav.classList.remove('on');clearStudyTimer();TEACHER_PREVIEW=null;USER={id:'',name:'',role:'student',school:'',schoolGrade:'',cls:'',academy:'',isAdmin:false,isAcademyAdmin:false,isTestAccount:false};clearSession();clearTeacherNav();try{localStorage.removeItem('ewl2_token');}catch(e){}whoEl.textContent='';homeBtn.style.display='none';logoutBtn.style.display='none';try{fbAuth.signOut();}catch(e){}viewLogin();};
 
 /* ================= DRILL RUNNER ================= */
-function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();
+function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();DECK_STEPS=['문법 설명','개념 퀴즈','단어 배열','영작','조건 영작'];
   // 같은 유닛을 다시 열 때 이전에 채점된 표시(_graded)가 남아 있으면 그 문제가 채점 안 되는 문제가 있어서, 시작할 때 항상 비워둬요.
   (P.arrange||[]).forEach(x=>{if(x)x._graded=false;});(P.compose||[]).forEach(x=>{if(x)x._graded=false;});
   const drillStart=Date.now();setStudyTimer(drillStart,'⏱ 학습 시간');
