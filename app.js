@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-02o';
+const APP_VERSION='2026-12-03a';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -208,7 +208,15 @@ function triggerAiFeedbackNow(subId,academy){
 const wc=t=>((t||"").trim().match(/[A-Za-z']+/g)||[]).length;
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return (window.__m||{})[k]||null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){(window.__m=window.__m||{})[k]=v}}};
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-const undl=s=>s.replace(/\[\[(.+?)\]\]/g,'<u>$1</u>');
+const undl=s=>String(s==null?'':s).replace(/\[\[(.+?)\]\]/g,'<u>$1</u>');
+/* "밑줄 친 to부정사"처럼 묻는데 질문·보기 어디에도 밑줄 표시([[ ]])가 없으면, 보기에서 to부정사(to + 동사)·동명사(-ing)를 찾아 밑줄을 그어줘요. */
+function autoUnderlineOpt_(question,opt){
+  const o=String(opt==null?'':opt);if(/\[\[/.test(o))return o;
+  const q=String(question||'');if(!/밑줄/.test(q)||/\[\[/.test(q))return o;
+  if(/to\s*부정사/.test(q)){const m=o.match(/\bto\s+(?!the\b|a\b|an\b|my\b|your\b|his\b|her\b|our\b|their\b|school\b|bed\b)[a-z]+\b/i);if(m)return o.replace(m[0],'[['+m[0]+']]');}
+  if(/동명사/.test(q)){const m=o.match(/\b[a-z]+ing\b/i);if(m)return o.replace(m[0],'[['+m[0]+']]');}
+  return o;
+}
 /* 단어 카드를 누르면 영어 발음을 들려줘요 (브라우저 내장 음성 합성 — 별도 서버·API 필요 없어요). */
 function speakWord(text){
   try{
@@ -7554,8 +7562,8 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();DECK_STEPS=['�
   P.quiz.forEach((q,qi)=>{let answered=false,firstWrong=false,firstWrongUser='';
     slideAdd(b=>{b.appendChild(el('span','badge blue',`개념 확인 ${qi+1} / ${P.quiz.length}`));
     b.appendChild(el('div','qtext',undl(q.q)));
-    const opts=el('div','opts');const expl=el('div','expl',''+q.e);
-    q.o.forEach((o,oi)=>{const btn=el('button','opt','①②③④⑤'[oi]+' '+o);
+    const opts=el('div','opts');const expl=el('div','expl',undl(''+q.e));
+    q.o.forEach((o,oi)=>{const btn=el('button','opt','①②③④⑤'[oi]+' '+undl(autoUnderlineOpt_(q.q,o)));
       btn.onclick=()=>{if(answered)return;
         if(oi===q.a){btn.classList.add('ok');answered=true;expl.classList.add('show');if(!firstWrong)RES.quiz.ok++;
           else RES.wrong.push({type:'퀴즈',ko:q.q,a:q.o[q.a],user:firstWrongUser});
