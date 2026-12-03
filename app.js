@@ -1,5 +1,5 @@
 const SUBMIT_URL="https://api-ojcvrhswsq-du.a.run.app";
-const APP_VERSION='2026-12-03a';
+const APP_VERSION='2026-12-03b';
 let NEW_VERSION_AVAILABLE=false;
 function checkForNewVersion(){
   fetch((ROUTE_PATHMODE?ROUTE_BASE:'')+'app.js?_v='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-4095'}}).then(r=>r.text()).then(html=>{
@@ -2098,9 +2098,19 @@ function parseAiFeedback(raw){
   return{overall:'',sentences:{}};
 }
 /* Pattern Drill 제출물에 담긴 "문항별 결과"(개념퀴즈·단어배열·한글영작 — 맞은 것/틀린 것 전부)를 파싱해요. */
+/* 객관식(고르는) 문제 문장인지 — "다음 중 어법상 옳은 것은?", "알맞은 것을 고르세요" 같은 것. */
+function isChoiceQuestion_(text){
+  const t=String(text||'');
+  // "모든 답이 옳은 것은 아니다." 같은 실제 영작 문장은 빼지 않도록, 묻는 말투(…것은? / …것을 고르…)일 때만 객관식으로 봐요.
+  return /것은\s*\?|것을\s*고르|고르시오|고르세요|골라\s*보세요|어법상|다음\s*중\s*[^.]*[?？]|[①②③④⑤]/.test(t);
+}
 function parseWrongReport(raw){
   if(!raw)return[];
-  try{const arr=JSON.parse(raw);return Array.isArray(arr)?arr:[];}catch(e){return[];}
+  let arr=[];
+  try{arr=JSON.parse(raw);if(!Array.isArray(arr))arr=[];}catch(e){return[];}
+  // 영작·단어 배열 항목인데 문제가 객관식(고르는) 문장인 것은 잘못 들어간 기록이라 빼요.
+  // (예전에 오답 다시 풀기에서 퀴즈 문제가 영작처럼 나오던 때 생긴 기록 등 — 보고서·피드백 화면에 안 보이게 해요)
+  return arr.filter(w=>!(w&&(w.type==='영작'||w.type==='배열')&&isChoiceQuestion_(w.ko)));
 }
 function hasAnyOriginalFeedback(sub){
   if(!sub)return false;
@@ -7566,7 +7576,7 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();DECK_STEPS=['�
     q.o.forEach((o,oi)=>{const btn=el('button','opt','①②③④⑤'[oi]+' '+undl(autoUnderlineOpt_(q.q,o)));
       btn.onclick=()=>{if(answered)return;
         if(oi===q.a){btn.classList.add('ok');answered=true;expl.classList.add('show');if(!firstWrong)RES.quiz.ok++;
-          else RES.wrong.push({type:'퀴즈',ko:q.q,a:q.o[q.a],user:firstWrongUser});
+          else RES.wrong.push({type:'퀴즈',ko:q.q,a:q.o[q.a],user:firstWrongUser,o:q.o.slice(),ai:q.a,e:q.e||''});
           RES.all.push({type:'퀴즈',ko:q.q,a:q.o[q.a],user:firstWrong?firstWrongUser:q.o[q.a],correct:!firstWrong});
           progress.quizCorrect.push(!firstWrong);saveProgressNow();
           opts.querySelectorAll('.opt').forEach(x=>x.disabled=true);nextB.disabled=(idx===slides.length-1);
@@ -7715,7 +7725,7 @@ function runDrill(P,opts){opts=opts||{};setWide(false);deckInit();DECK_STEPS=['�
       const qf=parseFrac(sub.quiz),af=parseFrac(sub.arrange),cf=parseFrac(sub.compose);
       if(qf)RES.quiz=qf;if(af)RES.arrange=af;if(cf)RES.compose=cf;
       RES.taskDone=sub.task==='완료';RES.taskText=sub.taskText||'';
-      try{RES.all=JSON.parse(sub.wrongReport||'[]');RES.wrong=RES.all.filter(x=>x&&x.correct===false);}catch(e){}
+      try{RES.all=parseWrongReport(sub.wrongReport||'[]');RES.wrong=RES.all.filter(x=>x&&x.correct===false);}catch(e){}
       const anchorIdx=slides.findIndex(s=>s._box&&s._box.querySelector('.badge.purple'));
       const taskIdx=anchorIdx>=0?anchorIdx+1:-1;
       if(taskIdx<0||taskIdx>=slides.length)return;
@@ -7781,6 +7791,22 @@ function buildRedo(RES){ // insert redo slides right after the redo anchor (befo
   let insertAt=anchorIdx+1;
   RES.wrong.forEach(w=>{const s=el('div','slide');const b=el('div','inner');s.appendChild(b);s._box=b;
     b.appendChild(el('span','badge purple','오답 다시 · '+w.type));
+    // 퀴즈(객관식) 오답은 보기를 다시 보여주고 고르게 해요. 예전엔 영작처럼 정답을 타이핑하게 해서
+    // "다음 중 어법상 옳은 것은?" 같은 문제가 보기 없이 영작 칸으로 나왔어요.
+    if(w.type==='퀴즈'&&Array.isArray(w.o)&&w.o.length>1){
+      b.appendChild(el('div','qtext',undl(w.ko)));
+      const opts=el('div','opts');const expl=el('div','expl',undl(String(w.e||'')));const fx=el('div','fx');
+      let solved=false;
+      w.o.forEach((o,oi)=>{const btn=el('button','opt','①②③④⑤'[oi]+' '+undl(autoUnderlineOpt_(w.ko,o)));btn.type='button';
+        btn.onclick=()=>{if(solved)return;
+          if(oi===w.ai){solved=true;btn.classList.add('ok');expl.classList.add('show');fx.className='fx ok';fx.textContent='잘했어요! (Enter=다음)';opts.querySelectorAll('.opt').forEach(x=>x.disabled=true);}
+          else{btn.classList.add('no');btn.disabled=true;fx.className='fx no';fx.textContent='다시 골라 봐요.';}};
+        opts.appendChild(btn);});
+      b.appendChild(opts);b.appendChild(fx);b.appendChild(expl);
+      b.appendChild(el('div','enter-tip','정답을 고른 뒤 Enter = 다음'));
+      s.addEventListener('keydown',e=>{if(e.key==='Enter'&&solved){e.preventDefault();e.stopPropagation();if(idx<slides.length-1)deckShow(idx+1);}});
+      slides.splice(insertAt++,0,s);stage.appendChild(s);return;
+    }
     b.appendChild(el('div','kobox',''+w.ko));
     const inp=el('input','in');inp.placeholder='다시 써보세요.';b.appendChild(inp);
     const fx=el('div','fx');b.appendChild(fx);const hintbox=el('div','frame');b.appendChild(hintbox);const copyWrap=el('div');b.appendChild(copyWrap);
