@@ -567,3 +567,6 @@
   @media(max-width:620px){.deck-steps .ds{font-size:12.5px;padding:4px 10px 4px 5px}}
   /* 노란 키워드가 줄 끝에서 둘로 쪼개지지 않게, 한 덩어리로 다음 줄로 넘어가요(아주 긴 키워드는 칸 안에서 줄바꿈) */
   .key{display:inline-block;max-width:100%;line-height:1.45;margin:3px 1px;vertical-align:baseline;word-break:keep-all}
+
+  /* 밑줄 친 부분: 보기·해설에서도 또렷하게 */
+  .qtext u,.opt u,.expl u{text-decoration:underline;text-decoration-thickness:2.5px;text-underline-offset:4px;text-decoration-color:var(--ink);font-weight:700}
