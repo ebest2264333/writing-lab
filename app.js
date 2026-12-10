@@ -4301,6 +4301,18 @@ function stageGradeRank(label){const m=String(label).match(/^(초|중|고)(\d+)$
 function sortStageGrades(list){return list.slice().sort((a,b)=>{const ra=stageGradeRank(a),rb=stageGradeRank(b);return ra!==rb?ra-rb:a.localeCompare(b,'ko',{numeric:true});});}
 function uniqSorted(arr){return Array.from(new Set(arr.filter(v=>v!=null&&v!=='').map(v=>String(v)))).sort((a,b)=>a.localeCompare(b,'ko'));}
 const EXAM_TYPE_OPTS=[['','전체'],['문법드릴','문법드릴'],['글쓰기','글쓰기'],['기사요약','기사요약'],['수행평가','수행평가'],['Story Writing','Story Writing'],['Re-Writing','Re-Writing']];
+/* 학생 목록 화면에 보여줄 "지금" 학교·학년·반. 제출물에는 낸 그날의 학교·학년·반이 저장돼 있어서,
+ * 그 값을 그대로 쓰면 반·학년이 바뀐 학생이 예전 정보(예: 중1·JM3인데 5·RG2)로 보여요.
+ * 학생 관리 명단(아이디로 찾음)에 있는 학생이면 명단 값을 쓰고, 명단에 없으면(퇴원 등) 제출물 값을 그대로 둬요. */
+function currentStudentInfo_(id,roster){
+  const list=roster||ROSTER;
+  if(!Array.isArray(list)||id===undefined||id===null)return {};
+  const r=list.find(x=>x&&String(x.id)===String(id));
+  if(!r)return {};
+  const out={};
+  ['name','academy','school','schoolGrade','cls'].forEach(k=>{if(r[k]!==undefined&&r[k]!==null&&String(r[k]).trim()!=='')out[k]=r[k];});
+  return out;
+}
 /** 이름이 바뀐 학생은 명단의 현재 이름으로 보여줘요(저장된 글은 안 바꿔요). 반·학교·학년은 제출한 그때 값 그대로예요. */
 function overlayRoster_(subs,roster){
   const list=roster||ROSTER;
@@ -4691,7 +4703,7 @@ function viewTeacherHome(){clearTeacherNav();tryAutoGradeMigration();teacherMoun
       const counts={};
       filtered.forEach(s=>{
         if(!s.id)return;
-        if(!counts[s.id])counts[s.id]={id:s.id,name:s.name,academy:s.academy,school:s.school,schoolGrade:s.schoolGrade,cls:s.cls,count:0,lastAt:''};
+        if(!counts[s.id])counts[s.id]=Object.assign({id:s.id,name:s.name,academy:s.academy,school:s.school,schoolGrade:s.schoolGrade,cls:s.cls,count:0,lastAt:''},currentStudentInfo_(s.id,roster));
         counts[s.id].count++;
         if(String(s.datetime||'')>counts[s.id].lastAt)counts[s.id].lastAt=String(s.datetime||'');
       });
@@ -5022,6 +5034,7 @@ function viewReportStudentList(){teacherMount(w=>{
   w.appendChild(box);
   (async()=>{
     let all=[];
+    try{if(!Array.isArray(ROSTER)||!ROSTER.length)await fetchRoster();}catch(e){} // 지금 학교·학년·반을 보여주려면 명단이 필요해요
     try{
       const res=await fetch(SUBMIT_URL+'?view=all_submissions&academy='+encodeURIComponent(USER.isAdmin?'':(USER.academy||''))+'&admin='+(USER.isAdmin?'1':'0')+'&lite=1&_t='+Date.now(),{cache:'no-store'});
       const data=await res.json();
@@ -5033,7 +5046,7 @@ function viewReportStudentList(){teacherMount(w=>{
     const byStudent={};
     all.forEach(s=>{
       if(!s.id)return;
-      if(!byStudent[s.id])byStudent[s.id]={id:s.id,name:s.name,academy:s.academy,school:s.school,schoolGrade:s.schoolGrade,cls:s.cls,subs:[],lastAt:''};
+      if(!byStudent[s.id])byStudent[s.id]=Object.assign({id:s.id,name:s.name,academy:s.academy,school:s.school,schoolGrade:s.schoolGrade,cls:s.cls,subs:[],lastAt:''},currentStudentInfo_(s.id));
       byStudent[s.id].subs.push(s);
       if(String(s.datetime||'')>byStudent[s.id].lastAt)byStudent[s.id].lastAt=String(s.datetime||'');
     });
@@ -7035,7 +7048,7 @@ function viewTeacherStudent(studentId,studentName,afterLoad){
       const res=await fetch(SUBMIT_URL+'?view=submissions&studentId='+encodeURIComponent(studentId)+'&academy='+encodeURIComponent(USER.academy||'')+'&admin='+(USER.isAdmin?'1':'0')+'&role=teacher&_t='+Date.now(),{cache:'no-store'});
       const data=await res.json();
       if(data&&data.ok&&(data.submissions||[]).length){
-        const first=overlayRoster_(data.submissions.slice(0,1))[0];
+        const first=Object.assign({},overlayRoster_(data.submissions.slice(0,1))[0],currentStudentInfo_(studentId));
         ctx=[first.school,stageGrade(first.school,first.schoolGrade),first.cls].filter(Boolean).join(' · ');
       }
       if(data&&data.ok)subs=overlayRoster_(data.submissions||[]);
