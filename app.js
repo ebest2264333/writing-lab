@@ -3966,7 +3966,9 @@ function viewRewriteList(){setWide(true);mountView(w=>{
       const prev=eligibleByKey.get(key);
       if(!prev||String(s.datetime||'')>String(prev.datetime||''))eligibleByKey.set(key,s);
     });
-    const eligible=Array.from(eligibleByKey.values());
+    // 아직 안 한 것을 위에, 그 안에서는 최신순(제출 날짜 내림차순)으로 보여줘요. 완료한 것은 그 아래에 최신순으로 (학생들이 해야 할 글을 찾기 어려워해서).
+    const byNewest=(a,b)=>String(b.datetime||'').localeCompare(String(a.datetime||''));
+    const eligible=Array.from(eligibleByKey.values()).sort((a,b)=>(doneOf(a)?1:0)-(doneOf(b)?1:0)||byNewest(a,b));
     if(!eligible.length){filterRow.style.display='none';box.appendChild(el('div','hint','아직 다시 써볼 수 있는 글이 없어요. AI 첨삭이 완료된 제출물이 있어야 다시쓰기를 할 수 있어요.'));return;}
     // 실제로 그 학생 글에 있는 컨텐츠 종류만 드롭다운에 보여줘요 (전체 종류를 다 보여주면 선택해도 텅 비는 경우가 생겨서).
     const presentTypes=new Set(eligible.map(s=>submissionTypeLabel(s)));
