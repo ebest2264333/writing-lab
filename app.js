@@ -2758,7 +2758,8 @@ async function wrWaitFonts_(d){
   }catch(_){}
 }
 /* 블록(리포트 하나, 또는 학생 한 명 분량)마다 인쇄하면 몇 쪽이 되는지 재요. */
-async function wrMeasurePages_(css,blocks,stage){
+/* heights: 잴 때 쓸 한 쪽 높이(px) 목록. 주면 블록마다 [높이별 쪽수…] 배열을 돌려줘요(안 주면 A4 높이 하나로 잰 쪽수). */
+async function wrMeasurePages_(css,blocks,stage,heights){
   const wMm=210,hMm=297; // 두 양식 모두 용지 여백을 @page가 아니라 .wr-page 안쪽 여백(padding)으로 넣어서, 인쇄 창의 '여백' 설정과 상관없이 같은 쪽수가 나와요.
   const px=mm=>mm/25.4*96;
   const fr=document.createElement('iframe');
@@ -2776,11 +2777,17 @@ async function wrMeasurePages_(css,blocks,stage){
     await new Promise(r=>setTimeout(r,200));
     const mc=d.getElementById('mc');
     const out=[];
+    const hs=heights&&heights.length?heights:[px(hMm)];
     for(const b of blocks){
       mc.innerHTML=b;
       await waitImgs();
-      void mc.offsetHeight; // 바꿔 넣은 내용으로 레이아웃을 바로 다시 계산해요
-      out.push(Math.max(1,Math.round(mc.scrollWidth/px(wMm))));
+      const row=[];
+      for(const h of hs){
+        mc.style.height=h+'px';
+        void mc.offsetHeight; // 바꿔 넣은 내용으로 레이아웃을 바로 다시 계산해요
+        row.push(Math.max(1,Math.round(mc.scrollWidth/px(wMm))));
+      }
+      out.push(heights&&heights.length?row:row[0]);
     }
     return out;
   }finally{try{fr.remove();}catch(_){}}
@@ -2880,7 +2887,9 @@ function wrCoverPart_(ym,list){
 /** coverLabel("2026-10" 같은 달)이 있으면 학생마다 맨 앞에 월별 표지를 한 장 넣어요. */
 async function wrCombineHtml_(ctxs,padOdd,coverLabel){
   const css0=((buildWritingReportHtml_(ctxs[0]).match(/<style>([\s\S]*?)<\/style>/)||[])[1]||'');
-  const css=css0+WR_COVER_CSS+WR_COVER_MID_CSS;
+  // 인쇄할 때 A4 폭은 793.7px인데, 브라우저·인쇄 대상에 따라 793.3~794px로 조금씩 달라져요. 폭이 0.3px만 달라도 글줄 하나가 더 꺾여서
+  // 미리 잰 쪽수와 실제 쪽수가 어긋날 수 있어서, 인쇄할 때 리포트 폭을 793px로 딱 정해 둬요(잴 때도 같은 폭으로 재요).
+  const css=css0+WR_COVER_CSS+WR_COVER_MID_CSS+'@media print{.wr-page{box-sizing:border-box!important;width:793px!important;max-width:none!important;margin-left:0!important;margin-right:0!important}}';
   if(coverLabel){
     const withCover=[];let k=0;
     while(k<ctxs.length){let e=k;while(e+1<ctxs.length&&ctxs[e+1]._sid===ctxs[k]._sid)e++;
@@ -2902,13 +2911,35 @@ async function wrCombineHtml_(ctxs,padOdd,coverLabel){
     // padOdd: 'report'면 리포트(글)마다, 'student'(또는 true)면 학생(_sid)별로 묶어서 쪽수를 재고, 홀수면 그 뒤에 빈 면을 끼워요.
     const perReport=padOdd==='report';
     const stage=ctxs[0].stage;
+    // 리포트·표지(part)는 늘 새 쪽에서 시작하니까, 하나씩 따로 재서 더하면 묶음 쪽수가 돼요.
+    // 실제 인쇄의 한 쪽 높이는 인쇄 대상에 따라 A4(1122.5px)에서 1px 안팎 달라요(1123px로 반올림되기도 해요).
+    // 그래서 조금 낮은 높이와 조금 높은 높이로 두 번 재서, 쪽수가 같게 나와야 믿어요.
+    // 다르게 나오면(내용이 쪽 끝에 아슬아슬하게 걸린 경우) 그 리포트의 쪽마다 아래쪽에 안 보이는 여백을 조금씩 늘려 가며
+    // 두 높이에서 쪽수가 같아질 때까지 다시 재요. 늘린 여백은 인쇄에도 그대로 들어가서, 잰 쪽수와 실제 쪽수가 맞아요.
+    const A4H=297/25.4*96,HS=[A4H-1.5,A4H+2.5];
+    const nudge=(h,k)=>h.replace(/<div class="wr-page/g,'<div style="border-bottom:'+k+'px solid transparent" class="wr-page');
+    let pc=null;
+    try{
+      const res=await wrMeasurePages_(css,parts,stage,HS);
+      pc=res.map(r=>r[1]);
+      let todo=res.map((r,i)=>r[0]!==r[1]?i:-1).filter(i=>i>=0);
+      for(let k=4;todo.length&&k<=48;k+=4){
+        const res2=await wrMeasurePages_(css,todo.map(i=>nudge(parts[i],k)),stage,HS);
+        const left=[];
+        todo.forEach((i,j)=>{
+          if(res2[j][0]===res2[j][1]){parts[i]=nudge(parts[i],k);pc[i]=res2[j][1];}
+          else left.push(i);
+        });
+        todo=left;
+      }
+    }catch(_){pc=null;}
     const ranges=[];let k=0;
     while(k<ctxs.length){
       let e=k;while(!perReport&&e+1<ctxs.length&&ctxs[e+1]._sid===ctxs[k]._sid)e++;
       ranges.push([k,e]);k=e+1;
     }
     const blocks=ranges.map(([a,e])=>parts.slice(a,e+1).join(''));
-    let counts=null;try{counts=await wrMeasurePages_(css,blocks,stage);}catch(_){counts=null;}
+    const counts=pc?ranges.map(([a,e])=>pc.slice(a,e+1).reduce((x,y)=>x+y,0)):null;
     try{console.log('[Writing Report] 블록별 쪽수:',counts);}catch(_){}
     blocks.forEach((block,i)=>{
       const n=counts?counts[i]:2; // 잴 수 없으면 빈 면을 넣지 않아요
@@ -2940,7 +2971,7 @@ function openPeriodReportDialog_(opts){
     '<div style="font-size:12.5px;font-weight:700;color:#6b7684;margin:12px 0 4px">양면 인쇄용 빈 면</div><select id="prDuplex" class="in" style="padding:9px;font-size:13.5px;border-radius:10px"><option value="report">글마다 — 홀수 쪽으로 끝나는 리포트 다음에 빈 면 (리포트마다 새 종이에서 시작)</option><option value="student">학생마다 — 한 학생의 리포트는 이어서, 다음 학생만 새 종이에서 시작</option><option value="none">넣지 않음 (단면 인쇄)</option></select>'+
     '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#374151;margin-top:8px;cursor:pointer"><input type="checkbox" id="prEng"> 영어 이름만 표시 (한글 이름 빼기)</label>'+
     '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#374151;margin-top:8px;cursor:pointer"><input type="checkbox" id="prDrill"> Pattern Drill 글에 문제 풀이 결과(맞은 것·틀린 것 전체)와 조건 영작 넣기</label>'+
-    '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#374151;margin-top:12px;cursor:pointer"><input type="checkbox" id="prCover" checked> 월별 표지 넣기 — "달 고르기"로 한 달을 골랐을 때만 학생마다 맨 앞에 들어가요 (로고·이름·반·글 목록 자동)</label>'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#374151;margin-top:12px;cursor:pointer"><input type="checkbox" id="prCover" checked> 월별 표지 넣기 — 학생마다 맨 앞에 들어가요 (로고·이름·반·글 목록 자동). 날짜를 직접 넣으면 기간 중 날이 가장 많은 달로 표지를 만들어요</label>'+
     '<div id="prInfo" class="hint" style="margin:12px 0 6px;min-height:38px">제출 기록을 불러오는 중…</div>'+
     '<div id="prList" style="margin-bottom:12px"></div>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn ghost" id="prCancel" type="button">닫기</button><button class="btn green" id="prGo" type="button" disabled>리포트 만들기 · 인쇄</button></div>';
@@ -3025,7 +3056,17 @@ function openPeriodReportDialog_(opts){
   q('prGo').onclick=async()=>{
     const p=pick();if(!p.ok.length)return;
     const duplex=q('prDuplex').value==='none'?'':q('prDuplex').value;
-    const coverLabel=(q('prCover').checked&&q('prMonth').value)?q('prMonth').value:''; // 달을 골라 뽑을 때만 표지를 넣어요
+    // 표지의 달: "달 고르기"로 고른 달. 날짜를 직접 넣었으면(예: 11/1~12/1) 그 기간에서 날이 가장 많은 달로 해요.
+    const coverMonth=()=>{
+      if(q('prMonth').value)return q('prMonth').value;
+      const f=q('prFrom').value,t=q('prTo').value;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(f)||!/^\d{4}-\d{2}-\d{2}$/.test(t)||t<f)return /^\d{4}-\d{2}/.test(f)?f.slice(0,7):'';
+      const cnt={};const d=new Date(+f.slice(0,4),+f.slice(5,7)-1,+f.slice(8,10)),end=new Date(+t.slice(0,4),+t.slice(5,7)-1,+t.slice(8,10));
+      for(let i=0;d<=end&&i<800;i++){const k=d.getFullYear()+'-'+z(d.getMonth()+1);cnt[k]=(cnt[k]||0)+1;d.setDate(d.getDate()+1);}
+      let best='';Object.keys(cnt).forEach(k=>{if(!best||cnt[k]>cnt[best])best=k;});
+      return best;
+    };
+    const coverLabel=q('prCover').checked?coverMonth():'';
     const withDrill=q('prDrill').checked;
     const engName=q('prEng').checked;
     close();
