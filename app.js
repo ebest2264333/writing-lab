@@ -7136,7 +7136,8 @@ function viewTeacherSubmissionDetail(s,studentId,studentName,siblings,backFn){
   w.appendChild(el('h1','title',studentName+' · '+(s.point||s.chapter||'')));
   w.appendChild(el('div','hint','('+submissionTypeLabel(s)+' · '+(s.datetime||'')+')'));
   // 다른 학생 아이디로 잘못 제출된 글이면, 이 글 한 편을 올바른 학생에게 옮길 수 있어요.
-  if(s&&s.subId&&!TEACHER_PREVIEW){
+  // (예전엔 학생 목록 → 학생 → 글 순서로 들어오면 TEACHER_PREVIEW가 켜져 있어서 이 버튼이 숨겨졌어요.)
+  if(s&&s.subId&&USER.role==='teacher'){
     const mvWrap=el('div');mvWrap.style.cssText='margin-top:8px';
     const mvBtn=el('button','btn ghost','↪ 다른 학생으로 옮기기');mvBtn.type='button';mvBtn.style.cssText='padding:6px 12px;font-size:13px';
     const mvBox=el('div');mvBox.style.cssText='display:none;margin-top:8px;gap:8px;align-items:center;flex-wrap:wrap';
