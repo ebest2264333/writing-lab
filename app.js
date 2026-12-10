@@ -3938,8 +3938,10 @@ function viewRewriteList(){setWide(true);mountView(w=>{
   const tabRow=el('div');tabRow.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:16px';
   const filterRow=el('div');filterRow.style.cssText='display:flex;gap:12px;flex-wrap:wrap;margin-top:12px';
   filterWrap.style.marginTop='0';
-  filterRow.appendChild(filterWrap);
-  w.appendChild(tabRow);w.appendChild(filterRow);
+  // 컨텐츠 종류는 탭 줄 오른쪽 끝에 드롭다운만 붙여요 (라벨 없이, 첫 항목이 "종류: 전체").
+  typeSel.style.marginLeft='auto';typeSel.style.width='auto';typeSel.style.alignSelf='center';
+  tabRow.style.alignItems='center';
+  w.appendChild(tabRow);
   const summary=el('div','hint');summary.style.marginTop='10px';w.appendChild(summary);
   const box=el('div');box.style.marginTop='14px';
   const loading=el('div','hint','불러오는 중…');box.appendChild(loading);
@@ -3975,17 +3977,19 @@ function viewRewriteList(){setWide(true);mountView(w=>{
     if(!eligible.length){filterRow.style.display='none';tabRow.style.display='none';box.appendChild(el('div','hint','아직 다시 써볼 수 있는 글이 없어요. AI 첨삭이 완료된 제출물이 있어야 다시쓰기를 할 수 있어요.'));return;}
     // 실제로 그 학생 글에 있는 컨텐츠 종류만 드롭다운에 보여줘요 (전체 종류를 다 보여주면 선택해도 텅 비는 경우가 생겨서).
     const presentTypes=new Set(eligible.map(s=>submissionTypeLabel(s)));
-    EXAM_TYPE_OPTS.filter(([v])=>v===''||presentTypes.has(v)).forEach(([v,label])=>{const o=el('option');o.value=v;o.textContent=label;typeSel.appendChild(o);});
+    EXAM_TYPE_OPTS.filter(([v])=>v===''||presentTypes.has(v)).forEach(([v,label])=>{const o=el('option');o.value=v;o.textContent=v===''?'종류: 전체':label;typeSel.appendChild(o);});
     const renderList=()=>{
       box.innerHTML='';
       const wanted=typeSel.value,wantStatus=statusSel.value;
       const ofType=wanted?eligible.filter(s=>submissionTypeLabel(s)===wanted):eligible;
       const doneCnt=ofType.filter(s=>doneOf(s)).length;
       tabRow.innerHTML='';
+      const tabs=el('div');tabs.style.cssText='display:flex;gap:8px;flex-wrap:wrap';tabRow.appendChild(tabs);
       [['','전체',ofType.length],['todo','✏️ 해야 할 것',ofType.length-doneCnt],['done','✅ 완료한 것',doneCnt]].forEach(([v,l,n])=>{
         const b=el('button',wantStatus===v?'btn':'btn ghost',escH(l)+' <span style="opacity:.85">'+n+'</span>');b.type='button';b.style.cssText='padding:10px 20px;font-size:15px';
-        b.onclick=()=>{statusSel.value=v;renderList();};tabRow.appendChild(b);
+        b.onclick=()=>{statusSel.value=v;renderList();};tabs.appendChild(b);
       });
+      tabRow.appendChild(typeSel);
       summary.textContent='✅ 완료 '+doneCnt+'개 · 아직 안 한 것 '+(ofType.length-doneCnt)+'개'+(ofType.length&&doneCnt===ofType.length?' — 전부 다 했어요! 🎉':'');
       const filtered=ofType.filter(s=>!wantStatus||(wantStatus==='done'?!!doneOf(s):!doneOf(s)));
       if(!filtered.length){box.appendChild(el('div','hint',wantStatus==='todo'?'아직 안 한 Re-Writing이 없어요. 모두 완료했어요! 🎉':(wantStatus==='done'?'아직 완료한 Re-Writing이 없어요.':'해당 종류로 다시 써볼 수 있는 글이 없어요.')));return;}
