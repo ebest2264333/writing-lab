@@ -1265,10 +1265,22 @@ function teacherPreviewSubsFor(chapterKey,title){
   if(!TEACHER_PREVIEW)return[];
   return subsMatchFor(TEACHER_PREVIEW.subs,chapterKey,title);
 }
+/* 이야기 제목 앞의 "[1-9]" 같은 번호를 뺀 이름이에요. */
+function storyTitleBase_(title){return String(title||'').replace(/^\s*\[\d+\s*-\s*\d+\]\s*/,'').trim();}
+/* 이야기 번호를 나중에 바꿔도 예전 제출물이 이어지도록, 번호를 뺀 이름으로 비교해요.
+   번호만 다르고 이름이 같은 이야기가 둘 이상이면 서로 섞일 수 있으니 그때는 제목이 똑같을 때만 같다고 봐요. */
+function sameStoryTitle_(a,b){
+  if(String(a||'').trim()===String(b||'').trim())return true;
+  const base=storyTitleBase_(a);
+  if(!base||base!==storyTitleBase_(b))return false;
+  let n=0;Object.keys(STORY).forEach(k=>STORY[k].forEach(x=>{if(storyTitleBase_(x.title)===base)n++;}));
+  return n<2;
+}
 function subsMatchFor(subs,chapterKey,title){
+  const same=p=>p===title||(chapterKey==='Story Writing'&&sameStoryTitle_(p,title));
   return (subs||[]).filter(s=>{
-    if(s.chapter===chapterKey&&(title===undefined||s.point===title))return true;
-    if(title!==undefined&&s.chapter==='Rewriting'&&s.point===title)return true;
+    if(s.chapter===chapterKey&&(title===undefined||same(s.point)))return true;
+    if(title!==undefined&&s.chapter==='Rewriting'&&same(s.point))return true;
     return false;
   });
 }
@@ -2407,6 +2419,7 @@ function reportStageFor_(s,cfg){
 function findStoryTopicByTitle_(title){
   const t=String(title||'').trim();if(!t)return null;
   for(const k of Object.keys(STORY||{})){const f=(STORY[k]||[]).find(x=>String(x.title||'').trim()===t);if(f)return f;}
+  for(const k of Object.keys(STORY||{})){const f=(STORY[k]||[]).find(x=>sameStoryTitle_(x.title,t));if(f)return f;}
   return null;
 }
 /** 제출물 s와 짝이 되는 원본/다시쓰기 제출물을 찾아요(s가 어느 쪽이어도 돼요). */
