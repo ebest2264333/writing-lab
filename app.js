@@ -2178,7 +2178,7 @@ function createRecorderWidget(){
     try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
     catch(e){ status.textContent='마이크 권한을 허용해주셔야 녹음할 수 있어요.'; return; }
     chunks=[];
-    try{ mediaRecorder=new MediaRecorder(stream); }
+    try{ mediaRecorder=new MediaRecorder(stream,{audioBitsPerSecond:32000}); } // 목소리는 이 정도면 충분하고, 파일이 작아서 빨리 저장돼요
     catch(e){ status.textContent='이 브라우저에서는 녹음을 시작할 수 없어요.'; stream.getTracks().forEach(t=>t.stop()); return; }
     mediaRecorder.ondataavailable=ev=>{if(ev.data&&ev.data.size>0)chunks.push(ev.data);};
     mediaRecorder.onstop=()=>{
@@ -2209,9 +2209,60 @@ function createRecorderWidget(){
     reader.readAsDataURL(blob);
   });
 
-  return {el:wrap,getAudio};
+  return {el:wrap,getAudio,setStatus:t=>{status.textContent=t;}};
+}
+/* 녹음 저장 — 예전엔 녹음을 글과 한 문서에 같이 담아 보내서, 녹음이 길면(문서 하나는 1MB까지) 글까지 저장되지 않았고
+ * 선생님 화면에서는 들을 수도 없었어요. 이제 녹음은 여러 조각으로 나눠 임시저장 칸(chapter '_audio')에 따로 두고,
+ * 제출물에는 조각 개수와 주인만 적어요. 그래서 녹음 저장이 실패해도 글은 그대로 제출돼요. */
+const AUDIO_PART_CHARS=600000;
+const audioPartPoint_=(subId,at,i)=>subId+'_'+at+'_'+i;
+async function attachAudio_(rec,payload){
+  let audio=null;try{audio=await rec.getAudio();}catch(e){}
+  if(!audio)return true;
+  try{
+    const at=Date.now(),n=Math.ceil(audio.base64.length/AUDIO_PART_CHARS);
+    for(let i=0;i<n;i++){
+      const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'saveDraft',id:USER.id,name:USER.name,academy:USER.academy||'',chapter:'_audio',point:audioPartPoint_(payload.subId,at,i),draft:audio.base64.slice(i*AUDIO_PART_CHARS,(i+1)*AUDIO_PART_CHARS)})});
+      const data=await res.json();if(!data||!data.ok)throw new Error('녹음 저장 실패');
+    }
+    payload.audioParts=n;payload.audioAt=at;payload.audioMime=audio.mime;payload.audioOwner=USER.id;payload.audioBase64='';
+    return true;
+  }catch(e){if(rec.setStatus)rec.setStatus('녹음은 저장하지 못했어요. 글은 그대로 제출돼요.');return false;}
+}
+/* 제출 저장 — 서버가 "저장하지 못했다"고 답하면 오류로 알려서, 저장되지 않았는데 "제출 완료"로 보이지 않게 해요. */
+async function postSubmission_(payload){
+  const res=await fetch(SUBMIT_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});
+  const data=await res.json();
+  if(!data||!data.ok)throw new Error((data&&data.error)||'제출하지 못했어요.');
+  return data;
+}
+function audioBlobUrl_(b64,mime){
+  const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([a],{type:mime||'audio/webm'}));
+}
+async function loadAudio_(s){
+  if(s.audioBase64)return s.audioBase64;
+  const parts=await Promise.all(Array.from({length:Number(s.audioParts)||0},async(_,i)=>{
+    const res=await fetch(SUBMIT_URL+'?view=draft&studentId='+encodeURIComponent(s.audioOwner||s.id||'')+'&chapter=_audio&point='+encodeURIComponent(audioPartPoint_(s.subId,s.audioAt,i))+'&_t='+Date.now(),{cache:'no-store'});
+    const data=await res.json();if(!data||!data.ok||!data.draft)throw new Error('녹음을 찾지 못했어요.');
+    return data.draft;
+  }));
+  return parts.join('');
 }
 function renderAudioPlayback(s){
+  if(!s.audioUrl&&(Number(s.audioParts)||s.audioBase64)){
+    const box=el('div','audio-box');box.appendChild(el('div','fl','🎤 소리 내어 읽은 녹음'));
+    const btn=el('button','btn ghost','녹음 듣기');btn.type='button';box.appendChild(btn);
+    const msg=el('div','fx');box.appendChild(msg);
+    btn.onclick=async()=>{
+      btn.disabled=true;btn.textContent='불러오는 중…';msg.className='fx';msg.textContent='';
+      try{
+        const a=document.createElement('audio');a.controls=true;a.src=audioBlobUrl_(await loadAudio_(s),s.audioMime);
+        btn.replaceWith(a);a.play().catch(()=>{});
+      }catch(e){btn.disabled=false;btn.textContent='녹음 듣기';msg.className='fx no';msg.textContent='녹음을 불러오지 못했어요. 잠시 뒤에 다시 눌러 주세요.';}
+    };
+    return box;
+  }
   if(!s.audioUrl)return null;
   const wrap=el('div');wrap.style.cssText='margin-top:10px;padding:10px 12px;background:#f6f7fb;border-radius:10px';
   wrap.appendChild(el('div','fl','🎤 소리 내어 읽은 녹음'));
@@ -4321,14 +4372,14 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     const dt=now.getFullYear()+'-'+z(now.getMonth()+1)+'-'+z(now.getDate())+' '+z(now.getHours())+':'+z(now.getMinutes());
     const payload={book:'',chapter:'Rewriting',point:sub.point||sub.chapter||'',name:USER.name,id:USER.id,school:USER.school||'',schoolGrade:USER.schoolGrade||'',cls:USER.cls||'',academy:USER.academy||'',subId:submissionDocId('Rewriting',sub.point||sub.chapter||''),datetime:dt,
       final:ta.value,progress:'원본 제출: '+(sub.datetime||'')};
-    const audio=await rec.getAudio();if(audio){payload.audioBase64=audio.base64;payload.audioMime=audio.mime;}
+    const audioOk=await attachAudio_(rec,payload);
     let sent=false;
     // Re-Writing(다시 쓰기)은 이미 한 번 첨삭받은 글을 고쳐 쓰는 것뿐이라 AI 첨삭이 필요 없어요 — 그래서 다른 제출 화면들과 달리 triggerAiFeedbackNow를 부르지 않아요.
-    if(SUBMIT_URL){try{await fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});sent=true;}catch(e){}}
+    if(SUBMIT_URL){try{await postSubmission_(payload);sent=true;}catch(e){}}
     subBtn.disabled=false;subBtn.textContent=sent?'제출 완료!':prev;
     if(sent){
       rwSubmitted=true; // 이제 임시저장은 필요 없어요(서버도 제출하면 같은 항목 임시저장을 지워요).
-      fx.className='fx ok';fx.textContent='제출했어요! 선생님이 다시 확인할 수 있어요.';
+      fx.className='fx ok';fx.textContent='제출했어요! 선생님이 다시 확인할 수 있어요.'+(audioOk?'':' 녹음은 저장하지 못했어요. 다시 제출하면 녹음도 다시 보내요.');
       const hb=el('button','btn ghost','← 목록으로');hb.style.marginTop='10px';hb.onclick=viewRewriteList;wmid.appendChild(hb);
     } else {
       fx.className='fx no';fx.textContent='제출하지 못했어요. 인터넷 연결을 확인하세요.';
@@ -7935,8 +7986,8 @@ function buildReport(b,P,RES,onSubmitted,reviewMode){
       return{payload,txt};};
     dl.onclick=()=>{const {txt}=build();const blob=new Blob(['\ufeff'+txt],{type:'text/plain;charset=utf-8'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='결과_'+USER.name+'_'+P.id+'.txt';document.body.appendChild(a);a.click();a.remove();};
     sub.onclick=async()=>{const {payload}=build();sub.disabled=true;sub.textContent=reviewMode?'수정 중…':'제출 중…';let sent=false;
-      const audio=await rec.getAudio();if(audio){payload.audioBase64=audio.base64;payload.audioMime=audio.mime;}
-      if(SUBMIT_URL){try{await fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
+      const audioOk=await attachAudio_(rec,payload);
+      if(SUBMIT_URL){try{await postSubmission_(payload);sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
       if(!sent){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='제출_'+USER.name+'_'+P.id+'.json';document.body.appendChild(a);a.click();a.remove();}
       saveDone(P.id,payload.progress);sub.disabled=false;sub.textContent=sent?(reviewMode?'수정 완료!':'제출 완료!'):'제출 완료 (파일 저장됨)';
       msg.innerHTML=sent?'관리자에게 전송되었어요. 홈에서 진도가 갱신돼요.':'서버 주소가 아직 없어 파일로 저장했어요. 이 파일을 선생님께 내면 됩니다. (진도는 저장됨)';
@@ -8256,8 +8307,8 @@ function runParagraph(topic){setWide(true);deckInit();
         const dw=countWords(ST.draft||''),fw=countWords(ST.final||ST.draft||'');
         if(!warnedShort&&ST.draft&&dw>=fw+15){warnedShort=true;msg.innerHTML='⚠️ 초안('+dw+'단어)보다 완성본('+fw+'단어)이 훨씬 짧아요. STEP 7 완성본에 글이 다 들어갔는지 확인해 주세요. 그대로 내려면 <b>제출을 한 번 더</b> 눌러요.';msg.style.color='#b45309';return;}
         const {payload}=build();sub.disabled=true;sub.textContent='제출 중…';let sent=false;
-        const audio=await rec.getAudio();if(audio){payload.audioBase64=audio.base64;payload.audioMime=audio.mime;}
-        if(SUBMIT_URL){try{await fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
+        const audioOk=await attachAudio_(rec,payload);
+        if(SUBMIT_URL){try{await postSubmission_(payload);sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
         if(!sent){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='제출_글_'+USER.name+'_'+topic.id+'.json';document.body.appendChild(a);a.click();a.remove();}
         saveDone('PARA-'+topic.id,payload.progress);sub.disabled=false;sub.textContent=sent?'제출 완료!':'제출 완료 (파일 저장됨)';msg.innerHTML=sent?'관리자에게 전송되었어요.':'서버 주소가 없어 파일로 저장했어요. 선생님께 내면 됩니다.';
         const hb=el('button','btn blue','← 홈으로');hb.style.marginTop='10px';hb.onclick=()=>{nav.classList.remove('on');viewHome();};b.appendChild(hb);};};});
@@ -8397,8 +8448,8 @@ function runArticle(topic){setWide(true);deckInit();
         return{payload,txt};};
       dl.onclick=()=>{const {txt}=build();const blob=new Blob(['﻿'+txt],{type:'text/plain;charset=utf-8'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='기사요약_'+USER.name+'_'+topic.id+'.txt';document.body.appendChild(a);a.click();a.remove();};
       sub.onclick=async()=>{const {payload}=build();sub.disabled=true;sub.textContent='제출 중…';let sent=false;
-        const audio=await rec.getAudio();if(audio){payload.audioBase64=audio.base64;payload.audioMime=audio.mime;}
-        if(SUBMIT_URL){try{await fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
+        const audioOk=await attachAudio_(rec,payload);
+        if(SUBMIT_URL){try{await postSubmission_(payload);sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
         if(!sent){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='제출_기사요약_'+USER.name+'_'+topic.id+'.json';document.body.appendChild(a);a.click();a.remove();}
         saveDone('ART-'+topic.id,payload.progress);sub.disabled=false;sub.textContent=sent?'제출 완료!':'제출 완료 (파일 저장됨)';
         msg.innerHTML=sent?'관리자에게 전송되었어요.':'서버 주소가 없어 파일로 저장했어요. 선생님께 내면 됩니다.';
@@ -9185,8 +9236,8 @@ function runStory(topic){setWide(true);deckInit();
         return{payload,txt};};
       dl.onclick=()=>{const {txt}=build();const blob=new Blob(['﻿'+txt],{type:'text/plain;charset=utf-8'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='PictureStory_'+USER.name+'_'+topic.id+'.txt';document.body.appendChild(a);a.click();a.remove();};
       sub.onclick=async()=>{const {payload}=build();sub.disabled=true;sub.textContent='제출 중…';let sent=false;
-        const audio=await rec.getAudio();if(audio){payload.audioBase64=audio.base64;payload.audioMime=audio.mime;}
-        if(SUBMIT_URL){try{await fetch(SUBMIT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)});sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
+        const audioOk=await attachAudio_(rec,payload);
+        if(SUBMIT_URL){try{await postSubmission_(payload);sent=true;triggerAiFeedbackNow(payload.subId,payload.academy);}catch(e){}}
         if(!sent){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const a=el('a');a.href=URL.createObjectURL(blob);a.download='제출_PictureStory_'+USER.name+'_'+topic.id+'.json';document.body.appendChild(a);a.click();a.remove();}
         saveDone('ST-'+topic.id,payload.progress);sub.disabled=false;sub.textContent=sent?'제출 완료!':'제출 완료 (파일 저장됨)';
         msg.innerHTML=sent?'관리자에게 전송되었어요.':'서버 주소가 없어 파일로 저장했어요. 선생님께 내면 됩니다.';
