@@ -4075,40 +4075,50 @@ function cleanSentenceErrors_(sentence,errorsList){
   cand.forEach(x=>{if(!kept.some(k=>x.idx<k.idx+k.len&&k.idx<x.idx+x.len))kept.push(x);});
   return kept.sort((a,b)=>a.idx-b.idx).map(x=>x.e);
 }
-function renderInlineDiff(sentence,errors){
-  if(!errors||!errors.length)return escH(sentence);
-  errors=cleanSentenceErrors_(sentence,[errors]);
-  const found=errors.map(e=>({e,idx:(e&&e.wrong)?sentence.indexOf(e.wrong):-1})).filter(x=>x.idx>-1).sort((a,b)=>a.idx-b.idx);
-  if(!found.length)return escH(sentence);
-  let out='',pos=0;
-  found.forEach(({e,idx})=>{
-    if(idx<pos)return; // 겹치는 위치는 건너뛰어요 (이미 앞 오류가 그 자리를 덮었어요)
-    out+=escH(sentence.slice(pos,idx));
-    out+=inlineDiffHtml_(e);
-    pos=idx+e.wrong.length;
+/* Re-Writing 화면의 "첨삭 받은 글" — 글 전체를 이어서 보여주고, 고친 곳(errs)은 누르는 표시로 만들어요(문장 전체가 고쳐진 경우도 줄바꿈이 자연스럽게 span으로).
+ * items: 누르면 이유 칸에 보여줄 것들(글에 나오는 순서). 고친 곳({e})과 선생님이 문장에 단 말({comment})이 섞여 있어요. */
+function rwMarkedText_(text,sents,errsOf,commentOf,items){
+  const src=String(text||'').trim();let html='',pos=0;
+  sents.forEach((sent,i)=>{
+    const at=src.indexOf(sent,pos);
+    if(i){const gap=at>-1?src.slice(pos,at):' ';const br=(gap.match(/\n/g)||[]).length;html+=br>1?'<br><br>':(br?'<br>':' ');}
+    if(at>-1)pos=at+sent.length;
+    let p=0;
+    errsOf[i].forEach(e=>{
+      const idx=sent.indexOf(e.wrong,p);if(idx<0)return;
+      const t=e.type==='missing'?'b':(e.type==='suggestion'?'p':'r');
+      html+=escH(sent.slice(p,idx))+'<span role="button" tabindex="0" class="rw-err '+t+'" data-i="'+items.length+'" aria-pressed="false">'+inlineDiffHtml_(e)+'</span>';
+      items.push({e});p=idx+e.wrong.length;
+    });
+    html+=escH(sent.slice(p));
+    if(commentOf[i]){html+=' <span role="button" tabindex="0" class="rw-err c" data-i="'+items.length+'" aria-pressed="false" aria-label="선생님 말씀 보기">💬</span>';items.push({comment:commentOf[i]});}
   });
-  out+=escH(sentence.slice(pos));
-  return out;
+  return html;
 }
-function inlineDiffNotesHtml(errorsList,sentence){
-  const notes=[];const seenNote=new Set();
-  // 문장에 실제로 표시되는 항목(겹침·중복 정리 후)의 설명만, 같은 설명은 한 번만 보여줘요.
-  const items=sentence!==undefined?cleanSentenceErrors_(sentence,errorsList):[].concat(...(errorsList||[]).map(x=>x||[]));
-  items.forEach(e=>{
-    if(!e||!e.note)return;
-    const nk=String(e.note).trim();
-    if(seenNote.has(nk))return;seenNote.add(nk);
-    notes.push(e);
-  });
-  if(!notes.length)return '';
-  const colorOf=t=>t==='missing'?'#1D4ED8':(t==='suggestion'?'#7C3AED':'#B3261E');
-  const bgOf=t=>t==='missing'?'#eef4ff':(t==='suggestion'?'#f5f0ff':'#fdeeee');
-  return '<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">'+
-    notes.map(e=>{
-      const c=colorOf(e.type||'wrong');
-      return '<div style="background:'+bgOf(e.type||'wrong')+';border-left:3px solid '+c+';border-radius:6px;padding:5px 9px;font-size:13px;line-height:1.55;color:#3a3a45;font-weight:600">'+escH(e.note)+'</div>';
-    }).join('')+
-    '</div>';
+/* 고친 곳을 누르면 글 바로 아래에 이유를 보여주는 칸이에요. */
+function rwReasonBox_(textEl,items){
+  const box=el('div','rw-why');box.setAttribute('role','status');
+  let cur=-1;
+  const show=i=>{
+    cur=i;const it=items[i],e=it.e;
+    textEl.querySelectorAll('.rw-err').forEach(b=>{const on=Number(b.dataset.i)===i;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));
+      if(on){const r=b.getBoundingClientRect(),pr=textEl.getBoundingClientRect();if(r.top<pr.top||r.bottom>pr.bottom)textEl.scrollTop+=r.top-pr.top-pr.height/3;}});
+    const t=!e?'c':(e.type==='missing'?'b':(e.type==='suggestion'?'p':'r'));
+    const kind={r:'틀렸어요',b:'빠졌어요',p:'더 좋은 표현',c:'선생님 말씀'}[t];
+    let h='<div class="rw-why-h"><span class="fl">'+(e?'왜 고쳤을까요?':'선생님 말씀')+' <small>'+(i+1)+' / '+items.length+'</small></span>'+(e?'<span class="rw-kind '+t+'">'+kind+'</span>':'')+'</div>';
+    if(e){
+      const cor=splitAltCorrects(e.correct);
+      h+='<div class="rw-why-x"><s>'+escH(e.wrong)+'</s> <span aria-hidden="true">▶</span> <b>'+(cor.length?cor.map(escH).join(' / '):'지우기')+'</b></div>';
+      h+='<p>'+(String(e.note||'').trim()?escH(e.note):'고친 표현과 내가 쓴 표현을 비교해 보세요.')+'</p>';
+    }else h+='<p>'+escH(it.comment)+'</p>';
+    box.innerHTML=h;
+    if(items.length>1){const nx=el('button','btn ghost','다음 고친 곳');nx.type='button';nx.onclick=()=>{show((cur+1)%items.length);const b=box.querySelector('button');if(b)b.focus({preventScroll:true});};box.appendChild(nx);}
+  };
+  const pick=ev=>{const b=ev.target.closest('.rw-err');if(!b)return;show(Number(b.dataset.i));box.scrollIntoView({block:'nearest'});};
+  textEl.addEventListener('click',pick);
+  textEl.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.closest('.rw-err')){ev.preventDefault();pick(ev);}});
+  show(0);
+  return box;
 }
 /* Re-Writing 체크용: 원래 문장(origSents)마다, 다시 쓴 글에서 가장 비슷한 문장을 찾아 okFn으로 확인해요. */
 function rwSentCheck_(newText,origSents,okFn,passIfGone){
@@ -4131,33 +4141,16 @@ function rwSentCheck_(newText,origSents,okFn,passIfGone){
   return true;
 }
 function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
-  const bk=el('button','backbtn','◀ 목록으로');bk.onclick=viewRewriteList;w.appendChild(bk);
-  w.appendChild(el('h1','title','Re-Writing · '+(sub.point||sub.chapter||'')));
-  w.appendChild(el('div','hint','아래 원문과 고쳐진 내용을 참고해서, 처음부터 전체를 다시 써 보세요.'));
+  const bk=el('button','backbtn','◀ 목록으로');bk.onclick=viewRewriteList;
+  const top=el('div','rw-top');top.appendChild(bk);top.appendChild(el('h1','title','다시 쓰기 · '+escH(sub.point||sub.chapter||'')));w.appendChild(top);
   const aifb=parseAiFeedback(sub.aiFeedback);
   const aifbGpt=parseAiFeedback(sub.aiFeedbackGpt);
   const fb=parseFeedback(sub.feedback);
-  // 왼쪽(고쳐진 원문 참고자료) · 가운데(다시쓰기, 더 넓게) · 오른쪽(조건 확인) 3분할 레이아웃이에요.
+  // 왼쪽(첨삭 받은 글 → 누른 곳의 이유 → 선생님 의견) · 오른쪽(다시 쓰기, 고친 표현 확인, 녹음, 제출) 2칸이에요.
   const writer=el('div','rewriter');writer.style.marginTop='14px';w.appendChild(writer);
-  const wleft=el('div','rw-left');const wmid=el('div','rw-mid');const wright=el('div','rw-right');
-  writer.appendChild(wleft);writer.appendChild(wmid);writer.appendChild(wright);
+  const wleft=el('div','rw-left');const wmid=el('div','rw-mid');
+  writer.appendChild(wleft);writer.appendChild(wmid);
   const leftScroll=el('div','rw-left-scroll');wleft.appendChild(leftScroll);
-  if(aifb.overall){
-    const b1=el('div');b1.style.cssText='background:#eef0ff;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.7;white-space:pre-line';
-    b1.innerHTML='<b>👩‍🏫 선생님 첨삭</b><br>'+escH(aifb.overall);
-    leftScroll.appendChild(b1);
-  }
-  if(aifbGpt.overall&&!aifb.overall){ // 첫 번째 AI 총평이 있으면 두 번째는 겹쳐 보여주지 않아요
-    const b2=el('div');b2.style.cssText='background:#e6f6f3;border-radius:12px;padding:14px 16px;margin-top:10px;font-size:14px;line-height:1.7;white-space:pre-line';
-    b2.innerHTML='<b>👩‍🏫 선생님 첨삭</b><br>'+escH(aifbGpt.overall);
-    leftScroll.appendChild(b2);
-  }
-  if(fb.overall){
-    const b3=el('div');b3.style.cssText='background:var(--green-soft);border-radius:12px;padding:14px 16px;margin-top:10px;font-size:14px;line-height:1.7;white-space:pre-line';
-    b3.innerHTML='<b>👩‍🏫 선생님 첨삭</b><br>'+escH(fb.overall);
-    leftScroll.appendChild(b3);
-  }
-  // 문장별로 별도 목록을 아래에 다시 나열하지 않고, 원문 안 틀린 부분(빨간 줄)에만 줄을 긋고 바로 옆에 고친 표현을 붙여서 보여줘요.
   const rewriteConds=[];
   const wrongGroups=new Map();
   const looksLikeDeleteNote=s=>{
@@ -4167,20 +4160,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
   };
   if(sub.text){
     const sents=splitSentences(sub.text);
-    const listWrap=el('div');listWrap.style.marginTop='14px';
-    listWrap.appendChild(el('div','fl','✍️ 원래 쓴 글 (틀린 부분은 빨간 줄, 고친 표현·해설을 옆에 표시했어요)'));
-    { // 색 뜻 안내(빨강·파랑·보라)
-      const lg=el('div','rw-legend','<span class="lg-r">빨강 · 틀렸어요</span><span class="lg-b">파랑 · 빠졌어요</span><span class="lg-p">보라 · 더 좋은 표현</span>');listWrap.appendChild(lg);
-    }
-    // 틀린 부분이 하나도 없는 문장들이 여러 개 연달아 있으면, 예전엔 문장 하나마다 각자 박스가 생겨서 화면이 쓸데없이 길고 답답해 보였어요.
-    let plainBuf=[];
-    const flushPlain=()=>{
-      if(!plainBuf.length)return;
-      const row=el('div');row.style.cssText='border:1px solid rgba(0,0,0,.06);border-radius:8px;padding:8px 10px;margin-top:6px;background:#faf9fb;font-size:14px;line-height:1.7';
-      row.innerHTML=plainBuf.map(s=>escH(s)).join(' ');
-      listWrap.appendChild(row);
-      plainBuf=[];
-    };
+    const errsOf=[],commentOf=[],items=[];
     sents.forEach((sent,i)=>{
       const ai=aifb.sentences[i]||aifb.sentences[String(i)];
       const aiGpt=aifbGpt.sentences[i]||aifbGpt.sentences[String(i)];
@@ -4189,7 +4169,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
       const aiGptObj=(aiGpt&&typeof aiGpt==='object')?aiGpt:null;
       // 두 AI 첨삭을 합쳐 겹침·중복을 정리한 목록 하나로 화면과 체크 조건을 모두 만들어요(같은 줄이 두 번 나오던 문제).
       const sentErrs=cleanSentenceErrors_(sent,[aiObj&&aiObj.errors,aiGptObj&&aiGptObj.errors]);
-      const hasErrors=sentErrs.length>0;
+      errsOf.push(sentErrs);commentOf.push(c?String(c):'');
       [{errors:sentErrs}].forEach(entry=>{
         if(!entry||!Array.isArray(entry.errors))return;
         entry.errors.forEach(e=>{
@@ -4227,18 +4207,19 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
           });
         });
       });
-      if(!hasErrors&&!c){ plainBuf.push(sent); return; }
-      flushPlain();
-      const row=el('div');row.style.cssText='border:1px solid rgba(0,0,0,.06);border-radius:8px;padding:8px 10px;margin-top:6px;background:#faf9fb;font-size:14px;line-height:1.7';
-      let mainLine=sentErrs.length?('<div>'+renderInlineDiff(sent,sentErrs)+'</div>'):escH(sent);
-      mainLine+=inlineDiffNotesHtml([sentErrs],sent);
-      let detail='';
-      if(c)detail+='<div style="margin-top:2px;color:#b45309;font-size:13px">💬 '+escH(c)+'</div>';
-      row.innerHTML=mainLine+(detail?('<div style="margin-top:4px">'+detail+'</div>'):'');
-      listWrap.appendChild(row);
     });
-    flushPlain();
-    leftScroll.appendChild(listWrap);
+    const card=el('div','rw-card');
+    const txt=el('div','rw-text',rwMarkedText_(sub.text,sents,errsOf,commentOf,items));
+    card.appendChild(el('div','rw-card-h','<span class="fl">첨삭 받은 글</span>'+(items.length?'<span>색칠된 곳 누르면 이유 보기</span>':'')));
+    card.appendChild(txt);leftScroll.appendChild(card);
+    if(items.length)leftScroll.appendChild(rwReasonBox_(txt,items));
+  }
+  // 총평: AI 첨삭 두 개 중에는 첫 번째 것만, 선생님이 직접 쓴 것은 항상 보여줘요.
+  const overalls=[aifb.overall||aifbGpt.overall,fb.overall].filter(Boolean);
+  if(overalls.length){
+    const op=el('div','rw-opinion','<span class="fl">선생님 의견</span>');
+    overalls.forEach(t=>op.appendChild(el('p',null,escH(t))));
+    leftScroll.appendChild(op);
   }
   // ⚠️ 예전엔 "고친 표현 그대로"를 문자 그대로 다시 써야만 통과였는데, 거기다 "원래 틀렸던 표현이 더 이상 안 보이면(=다르게라도 고쳤으면) 통과"라는 예외까지 있었어요.
   wrongGroups.forEach(g=>{
@@ -4247,7 +4228,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
       if(!delKey)return;
       const origCount=countPhraseOccurrences(norm(sub.text||''),delKey);
       rewriteConds.push({
-        label:'"'+(g.wrongText||g.wrongKey)+'" 부분 지우거나 다르게 고쳐 쓰기',
+        label:'"'+(g.wrongText||g.wrongKey)+'" 부분 지우거나 다르게 고쳐 쓰기',short:(g.wrongText||g.wrongKey)+' 지우기',
         test:t=>{
           const nt=norm(t);
           if(!nt)return false;
@@ -4266,7 +4247,7 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
     const origText=norm(sub.text||'');
     const origCounts=keys.map(k=>countPhraseOccurrences(origText,k));
     rewriteConds.push({
-      label:g.corrects.map(c=>'"'+c+'"').join(' 또는 ')+'로 고쳐 쓰기',
+      label:g.corrects.map(c=>'"'+c+'"').join(' 또는 ')+'로 고쳐 쓰기',short:g.corrects.join(' / '),
       test:t=>{
         const nt=norm(t);
         if(!nt)return false;
@@ -4278,8 +4259,9 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
       }
     });
   });
-  wmid.appendChild(el('div','fl','✍️ 다시 쓰기'));
-  const ta=addWordCount(el('textarea','in'));ta.placeholder='고쳐진 내용을 참고해서 전체를 처음부터 다시 써보세요.';ta.style.cssText='flex:1;min-height:420px;resize:vertical';
+  const taHead=el('div','rw-head','<label class="fl" for="rwText">다시 쓴 글</label>');const wc=el('span','fl','0단어');taHead.appendChild(wc);wmid.appendChild(taHead);
+  const ta=el('textarea','in');ta.id='rwText';ta.placeholder='처음부터 다시 써 보세요.';ta.style.cssText='flex:none;height:432px;resize:vertical';
+  ta.addEventListener('input',()=>{wc.textContent=wordCountEn_(ta.value)+'단어';});
   wmid.appendChild(ta);
   /* 이어쓰기 — 쓰다 만 글(임시저장)이 있으면 그걸, 없고 이미 제출한 적이 있으면 그 제출한 글을 불러와서 처음부터 다시 치지 않고 이어서 고치게 해요. */
   const rwPoint=sub.point||sub.chapter||'';
@@ -4306,26 +4288,32 @@ function viewRewriteWrite(sub,prevDone){setWide(true);mountView(w=>{
   })();
   let rewriteUl=null;
   if(rewriteConds.length){
-    wright.appendChild(el('div','fl','고쳐진 대로 반영했는지 확인 (입력하는 동안 실시간으로 확인돼요)'));
+    const cb=el('div','rw-check');const cbHead=el('div','fl','고친 표현을 넣었나요? ');const cbN=el('small');cbHead.appendChild(cbN);cb.appendChild(cbHead);
     rewriteUl=el('ul','conds');
-    rewriteConds.forEach(cn=>{const li=el('li',null,'<span class="mk">·</span>'+escH(cn.label));li._c=cn;rewriteUl.appendChild(li);});
-    wright.appendChild(rewriteUl);
-    const checkRewriteConds=()=>{rewriteUl.querySelectorAll('li').forEach(li=>{const ok=li._c.test(ta.value);li.className=ok?'pass':'fail';li.querySelector('.mk').textContent=ok?'✓':'✕';});};
+    rewriteConds.forEach(cn=>{const li=el('li',null,'<span class="mk">·</span>'+escH(cn.short));li._c=cn;rewriteUl.appendChild(li);});
+    cb.appendChild(rewriteUl);wmid.appendChild(cb);
+    const countConds=()=>{cbN.textContent=rewriteUl.querySelectorAll('li.pass').length+' / '+rewriteConds.length;};
+    const checkRewriteConds=()=>{rewriteUl.querySelectorAll('li').forEach(li=>{const ok=li._c.test(ta.value);li.className=ok?'pass':'fail';li.querySelector('.mk').textContent=ok?'✓':'';});countConds();};
     ta.addEventListener('input',checkRewriteConds);
     checkRewriteConds();
-    addAiCondCheckButton(wright,rewriteUl,()=>ta.value,()=>sub.text);
+    addAiCondCheckButton(cb,rewriteUl,()=>ta.value,()=>sub.text);
+    new MutationObserver(countConds).observe(rewriteUl,{subtree:true,attributes:true,attributeFilter:['class']}); // AI로 확인한 결과도 개수에 반영
   }
-  const fx=el('div','fx');wmid.appendChild(fx);
-  wmid.appendChild(el('div','fl','🔊 녹음할 때 아래 완성한 글을 보면서 읽어보세요'));
-  const readBox=el('div');readBox.style.cssText='margin-top:6px;padding:12px 14px;background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:10px;white-space:pre-wrap;line-height:1.7;font-size:14.5px;max-height:260px;overflow:auto';
-  wmid.appendChild(readBox);
+  // 읽고 녹음하기는 버튼을 눌렀을 때만 펼쳐요(녹음은 선택이라서요).
+  const recWrap=el('div','rw-rec');recWrap.hidden=true;
+  const readBox=el('div','rw-read');recWrap.appendChild(readBox);
   const updateReadBox=()=>{readBox.textContent=ta.value.trim()||'(아직 작성한 내용이 없어요 — 위에서 먼저 다시 써보세요.)';};
   ta.addEventListener('input',updateReadBox);
   updateReadBox();
   const rec=createRecorderWidget();
-  wmid.appendChild(rec.el);
-  const subBtn=el('button','btn green','다시 쓴 글 제출하기');subBtn.type='button';subBtn.style.marginTop='10px';
-  wmid.appendChild(subBtn);
+  recWrap.appendChild(rec.el);
+  const btnRow=el('div','rw-btns');
+  const recBtn=el('button','btn ghost','읽고 녹음하기');recBtn.type='button';recBtn.setAttribute('aria-expanded','false');
+  recBtn.onclick=()=>{recWrap.hidden=!recWrap.hidden;recBtn.setAttribute('aria-expanded',String(!recWrap.hidden));if(!recWrap.hidden)recWrap.scrollIntoView({block:'nearest'});};
+  const subBtn=el('button','btn','다시 쓴 글 제출하기');subBtn.type='button';
+  btnRow.appendChild(recBtn);btnRow.appendChild(subBtn);
+  const fx=el('div','fx');
+  wmid.appendChild(btnRow);wmid.appendChild(fx);wmid.appendChild(recWrap);
   subBtn.onclick=async()=>{
     if(!ta.value.trim()){fx.className='fx no';fx.textContent='다시 쓴 글을 입력해주세요.';return;}
     subBtn.disabled=true;const prev=subBtn.textContent;subBtn.textContent='제출 중…';
