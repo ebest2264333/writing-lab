@@ -1610,6 +1610,11 @@ function viewHome(){const _homeBody=w=>{
     c6.onclick=()=>viewStoryMenu();
     tr.appendChild(c6);
   }
+  { // 수업 복습(Writing Avenue)은 학년과 상관없이 모두에게 보여요. 문단 쓰기·그림 이야기 다음 자리예요.
+    const c7=el('button','track review','<div class="ic">'+REVIEW_ICON+'</div><div class="tt">수업 복습</div><div class="td"></div>');
+    c7.onclick=()=>viewReviewBooks();
+    const before=tr.querySelector('.track.article');before?tr.insertBefore(c7,before):tr.appendChild(c7);
+  }
   if(!TEACHER_PREVIEW){
     const ic5='<div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></div>';
     const c5=el('button','track rewrite',ic5+'<div class="tt">Re-Writing</div><div class="td">첨삭받은 글을 고쳐진 내용대로 처음부터 전체 다시 써보기</div><div class="tk">첨삭 끝난 글 골라 다시 쓰기</div>');
@@ -1617,11 +1622,11 @@ function viewHome(){const _homeBody=w=>{
     tr.appendChild(c5);
   }
   { // 과정 카드: 색 머리(아이콘·한글 이름·영어 이름) + 한 줄 설명. 카드 전체가 버튼이에요.
-    const TR={drill:['문법 연습','PATTERN DRILL'],para:['문단 쓰기','PARAGRAPH WRITING'],article:['기사 요약','ARTICLE READING'],exam:['수행평가 대비','EXAM'],story:['그림 이야기','STORY WRITING'],rewrite:['다시 쓰기','RE-WRITING']};
+    const TR={drill:['문법 연습','PATTERN DRILL'],para:['문단 쓰기','PARAGRAPH WRITING'],article:['기사 요약','ARTICLE READING'],exam:['수행평가 대비','EXAM'],story:['그림 이야기','STORY WRITING'],review:['수업 복습','WRITING AVENUE'],rewrite:['다시 쓰기','RE-WRITING']};
     Array.from(tr.children).forEach(card=>{
       const kind=Object.keys(TR).find(k=>card.classList.contains(k));if(!kind)return;
       const ic=card.querySelector('.ic'),td=card.querySelector('.td');
-      const DESC={drill:'문법 설명 → 개념 퀴즈 → 단어 배열 → 영작 → 조건 영작',para:'배운 문법으로 한 문단(10문장+) 쓰기 · 실시간 미리보기',article:'영어 기사 읽고 요약하기 · 선생님 첨삭',exam:'학교 수행평가 주제·조건에 맞춰 미리 써 보기',story:'단어를 익히고 그림을 보며 이야기를 이어 써요',rewrite:'첨삭받은 글을 고쳐진 내용대로 처음부터 다시 써 보기'};
+      const DESC={review:'배운 표현 활용하여 글 작성',drill:'문법 설명 → 개념 퀴즈 → 단어 배열 → 영작 → 조건 영작',para:'배운 문법으로 한 문단(10문장+) 쓰기 · 실시간 미리보기',article:'영어 기사 읽고 요약하기 · 선생님 첨삭',exam:'학교 수행평가 주제·조건에 맞춰 미리 써 보기',story:'단어를 익히고 그림을 보며 이야기를 이어 써요',rewrite:'첨삭받은 글을 고쳐진 내용대로 처음부터 다시 써 보기'};
       const desc=DESC[kind]||(td?td.textContent.trim():'');
       card.innerHTML='<div class="tr-head">'+(ic?ic.outerHTML:'')+'<div><div class="tt">'+TR[kind][0]+'</div><span class="te">'+TR[kind][1]+'</span></div></div><div class="td">'+escH(desc)+'</div>';
     });
@@ -1683,6 +1688,316 @@ function trackHeader_(kind,title,desc,count,total){
     (total?'<div class="th-n"><b>'+count+'</b><span> / '+total+'</span><small>완료</small></div>':'');
   return h;
 }
+/* ================= 수업 복습 (Writing Avenue) =================
+ * 수업에서 배운 표현을 복습하고, 그 표현으로 글을 쓰는 과정이에요. 교재(1~6권) → 유닛 → 4단계 공책 화면.
+ * 내용은 review-data.json에 따로 있고, 제출물은 chapter 'Writing Avenue'로 저장돼서 기존 과정 기록과 섞이지 않아요. */
+const REVIEW_CHAPTER='Writing Avenue',REVIEW_TYPE='수업 복습',REVIEW_MIN_WORDS=200;
+const REVIEW_COLORS=['#FF9A7E','#FFD36B','#7FD6AE','#8DB9FF','#C4AEFF','#FFA9CB'];
+const REVIEW_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="#2B2A33" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 4.8 7 4.5 3.5 4.7v13.5c3.5-.2 6.5.1 8.5 1.8 2-1.7 5-2 8.5-1.8V4.7C17 4.5 14 4.8 12 6.5Z"/><path d="M12 6.5V20"/><path d="M6.5 9h2.5M6.5 12h2.5M15 9h2.5M15 12h2.5"/></svg>';
+let _reviewData=null,_reviewLoading=null;
+function loadReviewData_(){
+  if(_reviewData)return Promise.resolve(_reviewData);
+  if(!_reviewLoading)_reviewLoading=fetch(ROUTE_BASE+'review-data.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('review-data');return r.json();}).then(d=>(_reviewData=d)).catch(e=>{_reviewLoading=null;throw e;});
+  return _reviewLoading;
+}
+const reviewPoint_=(b,u)=>'Writing Avenue '+b+' · Unit '+u.u+' '+u.t;
+const reviewProgId_=(b,u)=>'WA-'+b+'-'+u.u;
+/* 화면 틀을 먼저 띄우고, 내용이 오면 그 안에 채워요. */
+function mountReview_(wide,backText,backFn,build){
+  setWide(wide);
+  mountView(w=>{
+    const bk=el('button','backbtn','◀ '+backText);bk.type='button';bk.onclick=backFn;w.appendChild(bk);
+    const body=el('div','rv-body');w.appendChild(body);
+    const go=()=>{body.innerHTML='';body.appendChild(el('div','hint','불러오는 중…'));
+      loadReviewData_().then(d=>{if(!body.isConnected)return;body.innerHTML='';build(body,d,bk);}).catch(()=>{
+        if(!body.isConnected)return;body.innerHTML='';body.appendChild(el('div','hint','내용을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'));
+        const rb=el('button','btn ghost','다시 불러오기');rb.type='button';rb.onclick=go;body.appendChild(rb);});};
+    go();
+  });
+}
+function reviewHead_(title,desc,right){
+  const h=el('section','trk-head trk-review','<span class="th-ic">'+REVIEW_ICON+'</span><div class="th-t"><h1>'+escH(title)+'</h1><p>'+escH(desc)+'</p></div>');
+  if(right)h.appendChild(right);
+  return h;
+}
+/* 낸 글 목록에서 유닛별 완료 표시 (이 기기에 저장된 표시 + 서버에 있는 제출물) */
+async function reviewSubs_(){
+  if(TEACHER_PREVIEW)return TEACHER_PREVIEW.subs||[];
+  if(!SUBMIT_URL||!USER||!USER.id)return [];
+  try{
+    const res=await fetch(SUBMIT_URL+'?view=submissions&studentId='+encodeURIComponent(USER.id)+'&academy='+encodeURIComponent(USER.academy||'')+'&lite=1&_t='+Date.now(),{cache:'no-store'});
+    const data=await res.json();return (data&&data.ok&&data.submissions)||[];
+  }catch(e){return [];}
+}
+function reviewDoneFn_(subs){
+  const P=TEACHER_PREVIEW?{}:loadProg(),have=new Set((subs||[]).filter(s=>s.chapter===REVIEW_CHAPTER).map(s=>String(s.point||'')));
+  return (b,u)=>!!P[reviewProgId_(b,u)]||have.has(reviewPoint_(b,u));
+}
+function viewReviewBooks(){
+  mountReview_(false,'홈으로',viewHome,(w,D)=>{
+    w.appendChild(reviewHead_('수업 복습 · 교재 고르기','수업 중인 교재 선택'));
+    const grid=el('div','rv-books');w.appendChild(grid);
+    const paint=subs=>{const done=reviewDoneFn_(subs);grid.innerHTML='';
+      D.forEach(B=>{
+        const n=B.units.filter(u=>done(B.b,u)).length;
+        const c=el('button','rv-book'+(n&&n<B.units.length?' on':''));c.type='button';
+        const names=[0,5,7].map(i=>B.units[i]&&B.units[i].t).filter(Boolean).join(', ');
+        c.innerHTML='<span class="rb-n" style="background:'+REVIEW_COLORS[B.b-1]+'">'+B.b+'</span><span class="rb-t"><b>Writing Avenue '+B.b+'</b><small>'+escH(names)+'</small><span class="rb-f">'+(n===B.units.length?'<i>모두 완료</i>':n?'<i>배우는 중</i>':'<span></span>')+'<span>'+n+' / '+B.units.length+'</span></span></span>';
+        c.onclick=()=>viewReviewUnits(B.b);grid.appendChild(c);
+      });};
+    paint([]);reviewSubs_().then(s=>{if(grid.isConnected&&s.length)paint(s);});
+  });
+}
+function viewReviewUnits(book){
+  mountReview_(false,'교재 고르기',viewReviewBooks,(w,D)=>{
+    const B=D.find(x=>String(x.b)===String(book));if(!B){viewReviewBooks();return;}
+    const cnt=el('div','th-n');w.appendChild(reviewHead_('Writing Avenue '+B.b,TEACHER_PREVIEW?'유닛을 누르면 이 학생이 낸 글을 볼 수 있어요.':'수업한 유닛 선택',cnt));
+    const list=el('div','rv-units');w.appendChild(list);
+    const paint=subs=>{const done=reviewDoneFn_(subs);let n=0,next=false;list.innerHTML='';
+      B.units.forEach(u=>{
+        const dn=done(B.b,u);if(dn)n++;
+        const isNext=!dn&&!next&&!TEACHER_PREVIEW;if(isNext)next=true;
+        const r=el('button','rv-unit'+(dn?' done':'')+(isNext?' next':''));r.type='button';
+        const tag=TEACHER_PREVIEW?(dn?'제출함':'아직 제출 안 함'):dn?'제출한 글 보기':isNext?'지금 할 차례':'';
+        r.innerHTML='<span class="ru-n">'+(dn?'✓':u.u)+'</span><span class="ru-t"><b>Unit '+u.u+' · '+escH(u.t)+'</b><small>'+escH(u.k)+'</small></span>'+(tag?'<span class="ru-g">'+tag+'</span>':'');
+        r.onclick=()=>{if(TEACHER_PREVIEW){const p=reviewPoint_(B.b,u);viewTeacherContentSubmissions(p,teacherPreviewSubsFor(REVIEW_CHAPTER,p),()=>viewReviewUnits(B.b));return;}viewReviewUnit(B.b,u.u);};
+        list.appendChild(r);
+      });
+      cnt.innerHTML='<b>'+n+'</b><span> / '+B.units.length+'</span><small>완료</small>';};
+    paint(TEACHER_PREVIEW?TEACHER_PREVIEW.subs:[]);
+    if(!TEACHER_PREVIEW)reviewSubs_().then(s=>{if(list.isConnected&&s.length)paint(s);});
+  });
+}
+/* 답 비교: 대소문자·문장부호·줄임말(I'm = I am) 차이는 같은 답으로 봐요. */
+function reviewNorm_(t){
+  return String(t||'').toLowerCase().replace(/[’‘`´]/g,"'").replace(/\bcan't\b/g,'can not').replace(/\bcannot\b/g,'can not').replace(/\bwon't\b/g,'will not').replace(/n't\b/g,' not').replace(/\blet's\b/g,'let us')
+    .replace(/\b(i)'m\b/g,'$1 am').replace(/'re\b/g,' are').replace(/'ll\b/g,' will').replace(/'ve\b/g,' have').replace(/\b(it|he|she|that|what|there|who|where)'s\b/g,'$1 is')
+    .replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+}
+/* 정답 문장에서 내가 빠뜨리거나 다르게 쓴 단어 번호를 찾아요 (순서까지 맞는 단어는 빼고). */
+function reviewMissed_(ans,mine){
+  const words=String(ans).split(/\s+/),A=[];words.forEach((w,i)=>reviewNorm_(w).split(' ').filter(Boolean).forEach(x=>A.push([x,i])));
+  const M=reviewNorm_(mine).split(' ').filter(Boolean),L=Array.from({length:M.length+1},()=>Array(A.length+1).fill(0));
+  for(let p=M.length-1;p>=0;p--)for(let q=A.length-1;q>=0;q--)L[p][q]=M[p]===A[q][0]?1+L[p+1][q+1]:Math.max(L[p+1][q],L[p][q+1]);
+  const hit=new Set();for(let p=0,q=0;p<M.length&&q<A.length;){if(M[p]===A[q][0]){hit.add(q);p++;q++;}else if(L[p+1][q]>=L[p][q+1])p++;else q++;}
+  const miss=new Set();A.forEach((x,i)=>{if(!hit.has(i))miss.add(x[1]);});
+  return words.map((w,i)=>({w,miss:miss.has(i)}));
+}
+function viewReviewUnit(book,unit){
+  let leave=()=>viewReviewUnits(book);
+  mountReview_(true,'유닛 고르기',()=>leave(),(w,D,bk)=>{
+    const B=D.find(x=>String(x.b)===String(book)),U=B&&B.units.find(x=>String(x.u)===String(unit));if(!U){viewReviewBooks();return;}
+    const POINT=reviewPoint_(B.b,U),OWNER=USER.id;
+    const blank=()=>({step:0,sub:0,i:0,k:[0,0],w:Array(8).fill(''),dn:Array(8).fill(0),c:[Array(5).fill(''),Array(5).fill('')],cr:[Array(5).fill(''),Array(5).fill('')],ox:Array(6).fill(''),f:Array(5).fill(''),fc:0,memo:['','','',''],text:''});
+    let ST=blank(),sent=false,feedback=false,submitting=false,startAt=Date.now();
+    const RX=U.e.map(x=>{try{return new RegExp(x[4],'i');}catch(e){return null;}});
+    const usedList=t=>{const s=String(t||'').replace(/[’‘]/g,"'");return RX.map(r=>!!(r&&r.test(s)));};
+    const nSent=t=>String(t||'').split(/[.?!]+/).filter(x=>/[a-z0-9]/i.test(x)).length;
+    let timer=null;
+    const flush=()=>{if(timer){clearTimeout(timer);timer=null;}if(USER.id===OWNER&&!submitting)saveDraftNow(REVIEW_CHAPTER,POINT,ST);};
+    const save=()=>{if(timer)clearTimeout(timer);timer=setTimeout(flush,1500);};
+    const hide=()=>{if(!w.isConnected){document.removeEventListener('visibilitychange',hide);return;}if(document.visibilityState==='hidden'&&timer)flush();};
+    document.addEventListener('visibilitychange',hide);
+    leave=()=>{if(timer)flush();viewReviewUnits(book);};
+    const top=el('div','rv-top');top.appendChild(bk);top.appendChild(el('span','rv-pill','Writing Avenue '+B.b+' · Unit '+U.u));w.appendChild(top);
+    const note=el('div','rv-note');note.hidden=true;w.appendChild(note);
+    const les=el('div','rv-les');w.appendChild(les);
+    const nv=el('nav','rv-tabs');nv.setAttribute('aria-label','학습 단계');les.appendChild(nv);
+    const book_=el('div','rv-note-book');les.appendChild(book_);
+    const STEPS=[['표현 복습',['표현 다시 보기','뜻 보고 쓰기']],['표현 확인',['문장 합치기','영작']],['글 분석',['글의 순서','O / X','빈칸 채우기']],['글 작성',['생각 정리','글 작성','제출']]];
+    const stepDone=i=>i===0?ST.dn.every(Boolean):i===1?ST.cr.every(a=>a.every(Boolean)):i===2?ST.ox.every(Boolean)&&!!ST.fc:sent;
+    const go=(s,sub)=>{ST.step=s;ST.sub=sub||0;save();paint();const f=document.getElementById('stage');const v=f&&f.querySelector('.view');if(v)v.scrollTop=0;};
+    const btn=(t,cls,fn)=>{const b=el('button','btn'+(cls?' '+cls:''),t);b.type='button';b.onclick=fn;return b;};
+    const title=(t,extra,sub)=>{const h=el('div','rv-h');h.appendChild(el('h1',null,t+(sub?'<small>'+sub+'</small>':'')));if(extra)h.appendChild(extra);return h;};
+    const paintTabs=()=>{
+      nv.innerHTML='';
+      STEPS.forEach((s,i)=>{const on=i===ST.step,b=el('button','rv-tab s'+(i+1)+(on?' on':''));b.type='button';const [a,c]=s[0].split(' ');
+        b.innerHTML='<small>'+(stepDone(i)&&!on?'✓ 끝':(i+1)+'단계')+'</small><span>'+a+' </span><span>'+c+'</span>';
+        if(on)b.setAttribute('aria-current','step');b.onclick=()=>go(i,i===3&&sent?2:0);nv.appendChild(b);});
+    };
+    const page=()=>{
+      book_.className='rv-note-book s'+(ST.step+1);book_.innerHTML='';
+      const sm=el('nav','rv-sub');sm.setAttribute('aria-label',STEPS[ST.step][0]+' 세부 메뉴');
+      STEPS[ST.step][1].forEach((t,i)=>{const b=el('button',i===ST.sub?'on':'',t);b.type='button';if(i===ST.sub)b.setAttribute('aria-current','page');
+        if(ST.step===3&&i===2&&!sent)b.disabled=true;b.onclick=()=>go(ST.step,i);sm.appendChild(b);});
+      book_.appendChild(sm);const p=el('div','rv-page');book_.appendChild(p);return p;
+    };
+    const nextRow=(p,t,s,sub)=>{const r=el('div','rv-row');r.appendChild(btn(t,'',()=>go(s,sub)));p.appendChild(r);};
+    /* ----- 1 표현 복습 ----- */
+    const pReview=p=>{
+      const all=btn('전체 소리 듣기','ghost',()=>{try{speechSynthesis.cancel();U.e.forEach(x=>{const u=new SpeechSynthesisUtterance(x[2]);u.lang='en-US';u.rate=.9;speechSynthesis.speak(u);});}catch(e){}});
+      p.appendChild(title('표현 다시 보기',all));
+      const g=el('ol','rv-exp');U.e.forEach((x,i)=>{
+        const m=RX[i]&&x[2].match(RX[i]);let ex=escH(x[2]);
+        if(m&&m[0].length<x[2].length*.92){const a=m.index;ex=escH(x[2].slice(0,a))+'<mark>'+escH(m[0])+'</mark>'+escH(x[2].slice(a+m[0].length));}
+        const li=el('li',null,'<span class="no">'+(i+1)+'</span><div><b class="pt">'+escH(x[0])+'</b><b class="mn">'+escH(x[1])+'</b><button type="button" class="ex" aria-label="소리 듣기: '+escH(x[2])+'">'+ex+'</button><span class="ko">'+escH(x[3])+'</span></div>');
+        li.querySelector('.ex').onclick=()=>speakWord(x[2]);g.appendChild(li);});
+      p.appendChild(g);nextRow(p,'가리고 쓰기',0,1);
+    };
+    const pWrite=p=>{
+      p.appendChild(title('뜻 보고 쓰기',btn('표현 다시 보기','ghost',()=>go(0,0))));
+      const dots=el('div','rv-dots');p.appendChild(dots);const card=el('section','rv-card');p.appendChild(card);
+      const draw=focus=>{
+        const i=ST.i,x=U.e[i],dn=ST.dn[i];dots.innerHTML='';
+        U.e.forEach((_,n)=>{const b=el('button',(n===i?'on':'')+(ST.dn[n]?' ok':''),ST.dn[n]?'✓':String(n+1));b.type='button';b.setAttribute('aria-label',(n+1)+'번 표현');b.onclick=()=>{ST.i=n;draw();};dots.appendChild(b);});
+        card.innerHTML='<span class="rv-chip">표현 '+(i+1)+'</span><p class="mean">'+escH(x[1])+'</p><p class="q">'+escH(x[3])+'</p>';
+        const row=el('div','rv-row');
+        if(!dn){
+          const ta=el('textarea','in');ta.rows=2;ta.value=ST.w[i];ta.setAttribute('aria-label','영어로 쓰기');ta.placeholder='영어로 쓰기';ta.spellcheck=false;card.appendChild(ta);
+          const b=btn('답 보기','',()=>{ST.w[i]=ta.value;ST.dn[i]=1;save();paintTabs();draw();});
+          const st=()=>{b.disabled=!ta.value.trim();};ta.oninput=()=>{ST.w[i]=ta.value;st();save();};
+          ta.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();if(ta.value.trim())b.click();}};st();row.appendChild(b);if(focus)ta.focus();
+        }else{
+          const ok=reviewNorm_(ST.w[i])===reviewNorm_(x[2]);
+          card.appendChild(el('div','mine','<small>내가 쓴 문장</small>'+escH(ST.w[i])));
+          card.appendChild(el('div','ans','<small>답</small><b>'+reviewMissed_(x[2],ST.w[i]).map(o=>o.miss?'<mark>'+escH(o.w)+'</mark>':escH(o.w)).join(' ')+'</b><span class="pt">'+escH(x[0])+'</span>'));
+          const m=el('p','msg '+(ok?'ok':'no'),ok?'✓ 똑같이 썼어요!':'! 노란 부분을 내 문장과 비교해 봐요.');m.setAttribute('role','status');card.appendChild(m);
+          row.appendChild(btn('소리 듣기','ghost',()=>speakWord(x[2])));
+          row.appendChild(btn('다시 써 보기','ghost',()=>{ST.dn[i]=0;ST.w[i]='';save();paintTabs();draw(true);}));
+        }
+        const r=el('span','rv-right');
+        if(i>0)r.appendChild(btn('이전','ghost',()=>{ST.i--;draw(true);}));
+        r.appendChild(i<7?btn('다음 표현','ghost',()=>{ST.i++;draw(true);}):btn('표현 확인하기','',()=>go(1,0)));row.appendChild(r);card.appendChild(row);
+      };draw();
+    };
+    /* ----- 2 표현 확인 ----- */
+    const pCheck=p=>{
+      const k=ST.sub,L=k?U.j:U.m;p.appendChild(title(k?'영작':'문장 합치기'));
+      const card=el('section','rv-card big');p.appendChild(card);
+      const draw=focus=>{
+        const i=ST.k[k],x=L[i],ans=k?x[2]:x[1],hint=k?x[1]:U.mh;let shown=ST.cr[k][i];
+        card.innerHTML='';const dots=el('div','rv-dots ring');card.appendChild(dots);
+        L.forEach((_,n)=>{const b=el('button',(n===i?'on':'')+(ST.cr[k][n]?' ok':''),ST.cr[k][n]&&n!==i?'✓':String(n+1));b.type='button';b.setAttribute('aria-label',(n+1)+'번 문제');b.onclick=()=>{ST.k[k]=n;draw();};dots.appendChild(b);});
+        card.appendChild(el('p','q',escH(x[0])));if(hint)card.appendChild(el('p','use','쓸 표현 <b>'+escH(hint)+'</b>'));
+        const ta=el('textarea','in');ta.rows=2;ta.value=ST.c[k][i];ta.setAttribute('aria-label','답 쓰기');ta.placeholder=k?'영어로 쓰기':'한 문장으로 쓰기';ta.spellcheck=false;card.appendChild(ta);
+        const m=el('div','rv-res');m.setAttribute('role','status');card.appendChild(m);
+        const row=el('div','rv-row');card.appendChild(row);
+        const see=btn('답 보기','ghost',()=>{ST.cr[k][i]='s';save();paintTabs();draw();});see.hidden=true;
+        const show=()=>{if(shown==='o')m.innerHTML='<p class="msg ok">✓ 맞았어요.</p>';else if(shown==='s'){m.innerHTML='<div class="ans"><small>답</small><b>'+(ST.c[k][i].trim()?reviewMissed_(ans,ST.c[k][i]).map(o=>o.miss?'<mark>'+escH(o.w)+'</mark>':escH(o.w)).join(' '):escH(ans))+'</b></div>';}else m.innerHTML='';};
+        const chk=()=>{ST.c[k][i]=ta.value;if(!ta.value.trim()){m.innerHTML='<p class="msg no">먼저 문장을 써 봐요.</p>';return;}
+          if(reviewNorm_(ta.value)===reviewNorm_(ans)){shown=ST.cr[k][i]='o';save();paintTabs();draw();}
+          else{m.innerHTML='<p class="msg no">답과 달라요. 다시 확인해 봐요.</p>';see.hidden=false;save();}};
+        ta.oninput=()=>{ST.c[k][i]=ta.value;if(shown){shown=ST.cr[k][i]='';paintTabs();}m.innerHTML='';save();};
+        ta.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();chk();}};
+        row.appendChild(btn('확인','',chk));row.appendChild(see);
+        const r=el('span','rv-right');if(i>0)r.appendChild(btn('이전','ghost',()=>{ST.k[k]--;draw(true);}));
+        r.appendChild(i<L.length-1?btn('다음 문제','ghost',()=>{ST.k[k]++;draw(true);}):k?btn('글 분석하기','',()=>go(2,0)):btn('영작하기','',()=>go(1,1)));row.appendChild(r);
+        show();if(focus)ta.focus();
+      };draw();
+    };
+    /* ----- 3 글 분석 ----- */
+    let part=0,mark=true;
+    const pText=p=>{
+      p.appendChild(title('표현 찾기'));const g=el('div','rv-two');p.appendChild(g);
+      const L=el('section','rv-card'),R=el('div','rv-parts');g.appendChild(L);g.appendChild(R);
+      const draw=()=>{
+        L.innerHTML='<h2>'+escH(U.ct)+'</h2>';const t=el('p','rv-text');let last=0;
+        U.x.forEach(x=>{if(x[0]!==last){last=x[0];}const s=el('span',(x[0]===part?'hl':'')+(mark&&x[2]?' ul':''),escH(x[1]));t.appendChild(s);t.appendChild(document.createTextNode(' '));});
+        L.appendChild(t);L.appendChild(btn(mark?'표현 표시 끄기':'표현 표시 켜기','ghost',()=>{mark=!mark;draw();}));
+        R.innerHTML='<h2>글의 순서</h2>';U.p.forEach((n,i)=>{const b=el('button',i===part?'on':'',(i+1)+' '+escH(n));b.type='button';b.setAttribute('aria-pressed',i===part);b.onclick=()=>{part=i;draw();};R.appendChild(b);});
+      };draw();nextRow(p,'내용 확인하기',2,1);
+    };
+    const pOX=p=>{
+      p.appendChild(title('내용 확인'));const card=el('section','rv-card');p.appendChild(card);
+      const ol=el('ol','rv-ox'),sc=el('p','score');sc.setAttribute('role','status');card.appendChild(ol);card.appendChild(sc);
+      const score=()=>{const a=ST.ox.filter(Boolean).length,n=ST.ox.filter((v,i)=>v&&v===U.ox[i][1]).length;sc.textContent=U.ox.length+'문제 중 '+a+'개를 풀었고 '+n+'개 맞았어요.';};
+      U.ox.forEach((x,i)=>{const li=el('li'),t=el('span','t'),bs=el('span','bs');li.appendChild(el('span','n',String(i+1)));li.appendChild(t);li.appendChild(bs);
+        const draw=()=>{const v=ST.ox[i],ok=v===x[1];t.innerHTML='<b>'+escH(x[0])+'</b> '+(v?'<span class="'+(ok?'g':'r')+'">'+(ok?'맞았어요. '+escH(x[2]||''):'다시 읽어 봐요.')+'</span>':'');bs.innerHTML='';
+          ['O','X'].forEach(c=>{const b=el('button',v===c?(ok?'ok':'no'):'',c);b.type='button';b.setAttribute('aria-pressed',v===c);b.onclick=()=>{ST.ox[i]=c;save();draw();score();paintTabs();};bs.appendChild(b);});};
+        draw();ol.appendChild(li);});
+      score();nextRow(p,'빈칸 채우기',2,2);
+    };
+    const pBlank=p=>{
+      p.appendChild(title('내용 확인'));const card=el('section','rv-card');p.appendChild(card);
+      const bank=el('ul','rv-bank');U.b.map(x=>x[2]).sort((a,b)=>a.toLowerCase()<b.toLowerCase()?-1:1).forEach(t=>bank.appendChild(el('li',null,escH(t))));card.appendChild(bank);
+      const same=(i)=>reviewNorm_(ST.f[i])===reviewNorm_(U.b[i][2]);const inputs=[];
+      const sc=el('p','score');sc.setAttribute('role','status');
+      const color=()=>{inputs.forEach((n,i)=>{n.className=ST.fc?(same(i)?'ok':'no'):'';});sc.textContent=ST.fc?U.b.length+'칸 중 '+U.b.filter((_,i)=>same(i)).length+'칸 맞았어요.':'';};
+      const chk=()=>{if(!ST.f.some(v=>v.trim())){sc.textContent='먼저 빈칸을 채워 봐요.';return;}ST.fc=1;save();color();paintTabs();};
+      U.b.forEach((x,i)=>{const d=el('p','rv-fill','<span class="n">'+(i+1)+'</span> '+(x[0]?escH(x[0])+' ':''));const n=document.createElement('input');n.value=ST.f[i];n.setAttribute('aria-label',(i+1)+'번 빈칸');n.autocomplete='off';n.spellcheck=false;
+        n.oninput=()=>{ST.f[i]=n.value;if(ST.fc){ST.fc=0;color();paintTabs();}save();};n.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();inputs[i+1]?inputs[i+1].focus():chk();}};
+        inputs.push(n);d.appendChild(n);d.appendChild(document.createTextNode(x[1]));card.appendChild(d);});
+      const row=el('div','rv-row');row.appendChild(btn('확인','',chk));const r=el('span','rv-right');r.appendChild(btn('생각 정리하기','ghost',()=>go(3,0)));row.appendChild(r);card.appendChild(row);card.appendChild(sc);color();
+    };
+    /* ----- 4 글 작성 ----- */
+    const pPlan=p=>{
+      p.appendChild(title('글 작성 전 생각 정리',null,'한국어/영어 모두 사용 가능'));const g=el('ol','rv-plan');p.appendChild(g);
+      const c=el('span','cnt');const cnt=()=>{c.textContent=ST.memo.filter(v=>v.trim()).length+' / 4칸';};
+      U.q.forEach((x,i)=>{const li=el('li');li.innerHTML='<label for="rvm'+i+'"><b>'+(i+1)+' '+escH(x[0])+'</b>'+escH(x[1])+'</label>';
+        const ta=el('textarea','in');ta.id='rvm'+i;ta.rows=2;ta.value=ST.memo[i];ta.placeholder='내 생각 적기';ta.oninput=()=>{ST.memo[i]=ta.value;cnt();save();};ta.onkeydown=e=>e.stopPropagation();li.appendChild(ta);
+        if(x[2].length){const s=el('div','tags');x[2].forEach(n=>s.appendChild(el('span',null,escH(U.e[n][0]))));li.appendChild(s);}g.appendChild(li);});
+      const r=el('div','rv-row');r.appendChild(btn('이 메모로 글 작성','',()=>go(3,1)));r.appendChild(c);cnt();p.appendChild(r);
+    };
+    const pEssay=p=>{
+      p.appendChild(title('배운 표현 활용하여 글 작성'));const g=el('div','rv-write');p.appendChild(g);
+      const bas=el('section','rv-basket'),card=el('section','rv-card');g.appendChild(bas);g.appendChild(card);let open=-1;
+      const h=el('h2',null,'<span>표현 바구니</span><span class="n"></span>'),ul=el('ul');bas.appendChild(h);bas.appendChild(ul);
+      const rows=U.e.map((x,i)=>{const li=el('li'),b=el('button');b.type='button';b.innerHTML='<span class="l1"><b>'+escH(x[0])+'</b><span class="m"></span></span><span class="l2">'+escH(x[1])+'</span><span class="l3">'+escH(x[2])+'</span>';b.onclick=()=>{open=open===i?-1:i;basket();};li.appendChild(b);ul.appendChild(li);return b;});
+      const basket=()=>{const u=usedList(ST.text);h.querySelector('.n').textContent=u.filter(Boolean).length+' / '+u.length;rows.forEach((b,i)=>{b.className=(u[i]?'used':'')+(open===i?' open':'');b.setAttribute('aria-expanded',open===i);b.querySelector('.m').textContent=u[i]?'✓ 썼어요':'예문 보기';});};
+      const memo=ST.memo.map((v,i)=>[U.q[i][0],v.trim()]).filter(v=>v[1]);
+      if(memo.length)card.appendChild(el('div','memo','<b>내 메모</b><ol>'+memo.map(v=>'<li>'+escH(v[1])+'</li>').join('')+'</ol>'));
+      const lab=el('div','lab','<label for="rvText">내 글</label><span class="s"></span>');card.appendChild(lab);
+      const ta=el('textarea','in');ta.id='rvText';ta.rows=15;ta.value=ST.text;card.appendChild(ta);
+      const box=el('div','rv-count','<div class="c1"><span class="a"></span><span class="b"></span></div><div class="bar"><span></span></div><span class="d" role="status"></span>');card.appendChild(box);
+      const row=el('div','rv-row');card.appendChild(row);const msg=el('span','fx');
+      const sv=btn('임시 저장','ghost',()=>{ST.text=ta.value;flush();msg.className='fx ok';msg.textContent='저장했어요.';});
+      const sub=btn(sent?'선생님께 다시 제출':'선생님께 제출','',async()=>{
+        ST.text=ta.value;if(wordCountEn_(ST.text)<REVIEW_MIN_WORDS||submitting)return;
+        submitting=true;if(timer){clearTimeout(timer);timer=null;}sub.disabled=sv.disabled=ta.disabled=true;sub.textContent='제출 중…';msg.className='fx';msg.textContent='';
+        const now=new Date(),z=x=>String(x).padStart(2,'0'),dt=now.getFullYear()+'-'+z(now.getMonth()+1)+'-'+z(now.getDate())+' '+z(now.getHours())+':'+z(now.getMinutes());
+        const n=wordCountEn_(ST.text),u=usedList(ST.text).filter(Boolean).length,oxn=ST.ox.filter((v,i)=>v===U.ox[i][1]).length,crn=ST.cr.map(a=>a.filter(v=>v==='o').length);
+        const study=fmtDur(Date.now()-startAt);
+        const payload={book:'Writing Avenue '+B.b,chapter:REVIEW_CHAPTER,point:POINT,name:USER.name,id:USER.id,school:USER.school||'',schoolGrade:USER.schoolGrade||'',cls:USER.cls||'',academy:USER.academy||'',subId:submissionDocId(REVIEW_CHAPTER,POINT),datetime:dt,quiz:'',arrange:'',compose:'',task:'수업 복습 제출',final:ST.text.trim(),studyTime:study,brainNotes:JSON.stringify(ST.memo),
+          progress:n+'단어 · 배운 표현 '+u+'/8 · 문장 합치기 '+crn[0]+'/5 · 영작 '+crn[1]+'/5 · O/X '+oxn+'/6 · 학습시간 '+study};
+        try{await postSubmission_(payload);triggerAiFeedbackNow(payload.subId,payload.academy);sent=true;submitting=false;saveDone(reviewProgId_(B.b,U),payload.progress);if(w.isConnected){note.hidden=true;ST.step=3;ST.sub=2;paint();}}
+        catch(e){submitting=false;saveDraftNow(REVIEW_CHAPTER,POINT,ST);sub.disabled=sv.disabled=ta.disabled=false;sub.textContent='선생님께 제출';msg.className='fx no';msg.textContent='제출하지 못했어요. 글은 그대로 있으니 잠시 뒤에 다시 눌러 주세요.';}
+      });
+      const cnt=()=>{const n=wordCountEn_(ST.text),ok=n>=REVIEW_MIN_WORDS;box.classList.toggle('ok',ok);box.querySelector('.a').textContent=(ok?'✓':'✕')+' 단어 수';box.querySelector('.b').textContent=n+'단어 / '+REVIEW_MIN_WORDS+'단어 이상';box.querySelector('.bar span').style.width=Math.min(100,n/REVIEW_MIN_WORDS*100)+'%';box.querySelector('.d').textContent=ok?'제출 가능':(REVIEW_MIN_WORDS-n)+'단어 더 필요';lab.querySelector('.s').textContent=nSent(ST.text)+'문장';sub.disabled=!ok;};
+      ta.oninput=()=>{ST.text=ta.value;cnt();basket();msg.textContent='';save();};ta.onkeydown=e=>e.stopPropagation();
+      if(feedback){ta.readOnly=true;row.appendChild(btn('다시 쓰기로 가기','',()=>viewRewriteList()));row.appendChild(el('span','fx','첨삭을 받은 글이에요.'));cnt();}
+      else{row.appendChild(sv);row.appendChild(sub);row.appendChild(msg);cnt();}
+      basket();
+    };
+    const pDone=p=>{
+      p.appendChild(title('제출 완료'));const n=wordCountEn_(ST.text),u=usedList(ST.text);
+      const card=el('section','rv-card','<div class="rv-stat"><div><b>'+n+'</b>단어</div><div><b>'+nSent(ST.text)+'</b>문장</div><div><b>'+u.filter(Boolean).length+' / 8</b>배운 표현</div></div>');
+      const l=el('ul','rv-used');U.e.forEach((x,i)=>l.appendChild(el('li',u[i]?'on':'',(u[i]?'✓ ':'')+escH(x[0]))));card.appendChild(l);
+      card.appendChild(el('div','rv-final',escH(ST.text)));p.appendChild(card);
+      const r=el('div','rv-row');r.appendChild(btn('유닛 고르기','',()=>leave()));r.appendChild(btn('홈으로','ghost',()=>viewHome()));p.appendChild(r);
+    };
+    const PAGES=[[pReview,pWrite],[pCheck,pCheck],[pText,pOX,pBlank],[pPlan,pEssay,pDone]];
+    function paint(){if(ST.step===3&&ST.sub===2&&!sent)ST.sub=1;paintTabs();(PAGES[ST.step][ST.sub]||PAGES[ST.step][0])(page());}
+    /* 이어 하기: 임시 저장 → 없으면 이미 낸 글 */
+    const fit=(a,d)=>Array.isArray(a)&&a.length===d.length?a:d;
+    les.hidden=true;const wait=el('div','hint','불러오는 중…');w.appendChild(wait);
+    /* 못 불러온 채로 시작하면 빈 화면이 예전 임시 저장을 덮어쓸 수 있어서, 둘 다 확인됐을 때만 시작해요. */
+    const get=async q=>{const res=await fetch(SUBMIT_URL+'?view='+q+'&studentId='+encodeURIComponent(USER.id)+'&academy='+encodeURIComponent(USER.academy||'')+'&_t='+Date.now(),{cache:'no-store'});if(res.status>=500)throw new Error('load');return (await res.json())||{};};
+    const start=async()=>{
+      wait.textContent='불러오는 중…';let dr=null,subs=[];
+      try{
+        const [d,s]=await Promise.all([get('draft&chapter='+encodeURIComponent(REVIEW_CHAPTER)+'&point='+encodeURIComponent(POINT)),get('submissions')]);
+        if(d.draft){try{dr={obj:typeof d.draft==='string'?JSON.parse(d.draft):d.draft,savedAt:d.savedAt||d.datetime||''};}catch(e){}}
+        subs=s.submissions||[];
+      }catch(e){if(!w.isConnected)return;wait.textContent='저장된 글을 불러오지 못했어요. ';wait.appendChild(btn('다시 불러오기','ghost',start));return;}
+      if(!w.isConnected)return;
+      let last=null;subs.forEach(x=>{if(x.chapter===REVIEW_CHAPTER&&String(x.point||'')===POINT&&(!last||String(x.datetime||'')>String(last.datetime||'')))last=x;});
+      const o=dr&&dr.obj,b0=blank();
+      if(o&&typeof o==='object'){
+        ST=Object.assign(b0,{step:Math.min(3,Math.max(0,Number(o.step)||0)),sub:Math.max(0,Number(o.sub)||0),i:Math.min(7,Math.max(0,Number(o.i)||0)),k:fit(o.k,b0.k).map(n=>Math.min(4,Math.max(0,Number(n)||0))),w:fit(o.w,b0.w),dn:fit(o.dn,b0.dn),ox:fit(o.ox,b0.ox),f:fit(o.f,b0.f),fc:o.fc?1:0,memo:fit(o.memo,b0.memo),text:String(o.text||''),
+          c:[0,1].map(n=>fit((o.c||[])[n],b0.c[n])),cr:[0,1].map(n=>fit((o.cr||[])[n],b0.cr[n]))});
+        if(ST.sub>=PAGES[ST.step].length)ST.sub=0;
+      }
+      if(last){
+        sent=true;feedback=!!(submissionHasAnyFeedback(last)||last.sentenceComments);
+        if(feedback||!ST.text.trim()){ST.text=String(last.final||last.text||'');try{const m=JSON.parse(last.brainNotes||'null');if(Array.isArray(m)&&!ST.memo.some(v=>v.trim()))ST.memo=fit(m,ST.memo);}catch(e){}}
+        if(!o){ST.step=3;ST.sub=2;}
+      }
+      if(o&&!last){note.hidden=false;note.textContent='이어서 하기 · '+String(dr.savedAt||'').slice(0,16).replace('T',' ')+' 저장';if(!dr.savedAt)note.textContent='이어서 하기';}
+      wait.remove();les.hidden=false;startAt=Date.now();paint();
+    };start();
+  });
+}
+
 /* ================= PARAGRAPH MENU ================= */
 function viewParaMenu(){setWide(false);mountView(w=>{
   const bk=el('button','backbtn','◀ 홈으로');bk.onclick=viewHome;w.appendChild(bk);
@@ -2890,6 +3205,7 @@ function wrKindTag_(kind){
   if(k==='글쓰기'||/paragraph/i.test(k))return ['Paragraph Writing','k-para'];
   if(k==='기사요약'||/article/i.test(k))return ['Article','k-art'];
   if(/story/i.test(k))return ['Story Writing','k-story'];
+  if(k===REVIEW_TYPE)return ['Writing Avenue','k-etc'];
   if(k==='수행평가')return ['Exam','k-etc'];
   return [k||'Writing','k-etc'];
 }
@@ -4407,7 +4723,7 @@ function isInactiveStudent(s){return !!studentStatus(s);}
 function stageGradeRank(label){const m=String(label).match(/^(초|중|고)(\d+)$/);if(!m)return 99;return {초:0,중:10,고:20}[m[1]]+Number(m[2]);}
 function sortStageGrades(list){return list.slice().sort((a,b)=>{const ra=stageGradeRank(a),rb=stageGradeRank(b);return ra!==rb?ra-rb:a.localeCompare(b,'ko',{numeric:true});});}
 function uniqSorted(arr){return Array.from(new Set(arr.filter(v=>v!=null&&v!=='').map(v=>String(v)))).sort((a,b)=>a.localeCompare(b,'ko'));}
-const EXAM_TYPE_OPTS=[['','전체'],['문법드릴','문법드릴'],['글쓰기','글쓰기'],['기사요약','기사요약'],['수행평가','수행평가'],['Story Writing','Story Writing'],['Re-Writing','Re-Writing']];
+const EXAM_TYPE_OPTS=[['','전체'],['문법드릴','문법드릴'],['글쓰기','글쓰기'],['기사요약','기사요약'],['수행평가','수행평가'],['Story Writing','Story Writing'],['수업 복습','수업 복습'],['Re-Writing','Re-Writing']];
 /* 학생 목록 화면에 보여줄 "지금" 학교·학년·반. 제출물에는 낸 그날의 학교·학년·반이 저장돼 있어서,
  * 그 값을 그대로 쓰면 반·학년이 바뀐 학생이 예전 정보(예: 중1·JM3인데 5·RG2)로 보여요.
  * 학생 관리 명단(아이디로 찾음)에 있는 학생이면 명단 값을 쓰고, 명단에 없으면(퇴원 등) 제출물 값을 그대로 둬요. */
@@ -4493,7 +4809,7 @@ function buildMyReportsSection_(){
     wrap.appendChild(mon);
     // 글별 리포트: 최근 3개
     const cards=el('div');cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px';
-    const COL={'문법드릴':'#FF9A7E','글쓰기':'#8DB9FF','기사요약':'#7FD6AE','Story Writing':'#FFD36B','수행평가':'#C4AEFF'};
+    const COL={'문법드릴':'#FF9A7E','글쓰기':'#8DB9FF','기사요약':'#7FD6AE','Story Writing':'#FFD36B','수행평가':'#C4AEFF','수업 복습':'#CFE07A'};
     const KO={'문법드릴':'문법 연습','글쓰기':'문단 쓰기','기사요약':'기사 요약','Story Writing':'그림 이야기','수행평가':'수행평가'};
     done.slice(0,3).forEach(x=>{
       const k0=String(submissionTypeLabel(x)||x.chapter||'');
@@ -4525,6 +4841,7 @@ function submissionTypeLabel(s){
   if(chapter==='Article Reading')return '기사요약';
   if(chapter==='Performance Assessment')return '수행평가';
   if(chapter==='Story Writing')return 'Story Writing';
+  if(chapter===REVIEW_CHAPTER)return REVIEW_TYPE;
   return '문법드릴';
 }
 function submissionHasAiFeedback(s){
@@ -5024,11 +5341,12 @@ function viewGradingManage(opts){teacherMount(w=>{
 
 /* "📊 첨삭 통계" — 학생이 글 쓰는 중간에 누르는 "AI로 조건 확인하기"(addAiCondCheckButton)는 여기 안 들어가요. */
 const AI_STATS_TYPE_DEFS=[
-  {key:'drill',label:'문법드릴',test:s=>!['Rewriting','Paragraph Writing','Article Reading','Performance Assessment','Story Writing'].includes(String(s.chapter||''))},
+  {key:'drill',label:'문법드릴',test:s=>!['Rewriting','Paragraph Writing','Article Reading','Performance Assessment','Story Writing',REVIEW_CHAPTER].includes(String(s.chapter||''))},
   {key:'paragraph',label:'Paragraph Writing',test:s=>s.chapter==='Paragraph Writing'},
   {key:'article',label:'Article Reading',test:s=>s.chapter==='Article Reading'},
   {key:'performance',label:'Performance Assessment',test:s=>s.chapter==='Performance Assessment'},
-  {key:'story',label:'Story Writing',test:s=>s.chapter==='Story Writing'}
+  {key:'story',label:'Story Writing',test:s=>s.chapter==='Story Writing'},
+  {key:'review',label:REVIEW_TYPE,test:s=>s.chapter===REVIEW_CHAPTER}
 ];
 function viewAiStats(){teacherMount(w=>{
   const bk=el('button','backbtn','◀ 선생님 홈');bk.onclick=viewTeacherHome;w.appendChild(bk);
@@ -9337,7 +9655,7 @@ function stopRealtimeContent(){
 /* ================= 화면마다 주소(#/…) 붙이기 ================= 화면을 옮길 때마다 주소 뒤에 #/exam, #/students 같은 이름이 붙어요. */
 const ROUTES=[ // [함수 이름, 주소, 누가(s=학생, t=선생님), 주소에 붙일 값 개수]
   ['viewHome','home','s',0],['viewPointMenu','pattern','s',0],['viewParaMenu','paragraph','s',0],['viewArticleMenu','article','s',0],
-  ['viewExamMenu','exam','s',0],['viewStoryMenu','story','s',0],['viewMyFeedback','feedback','s',0],['viewRewriteList','rewrite','s',0],
+  ['viewExamMenu','exam','s',0],['viewReviewBooks','review','s',0],['viewReviewUnits','review-book','s',1],['viewReviewUnit','review-unit','s',2],['viewStoryMenu','story','s',0],['viewMyFeedback','feedback','s',0],['viewRewriteList','rewrite','s',0],
   ['viewTeacherHome','teacher','t',0],['viewGradingManage','grading','t',0],['viewAiStats','stats','t',0],['viewReportStudentList','report','t',0],
   ['viewContentAdd','content-add','t',0],['viewAiContentChatBot','content-ai','t',0],['viewContentEditPicker','content-edit','t',0],
   ['viewContentEditList','content-list','t',1],['viewAddContentForm','content-form','t',2],['viewLevelManage','levels','t',0],
